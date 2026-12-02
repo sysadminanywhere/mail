@@ -3,10 +3,11 @@ name: Windows distribution
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows-x64:
@@ -38,6 +39,17 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($productVersion)) { throw 'Mail.App.exe is missing its product version.' }
           "value=$($productVersion.Split('+', 2)[0])" >> $env:GITHUB_OUTPUT
 
+      - name: Build Windows installer
+        env:
+          MAIL_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($compiler) { $compiler.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $publish = (Resolve-Path artifacts/mail-win-x64).Path
+          $output = New-Item -ItemType Directory -Force artifacts/installer
+          & $iscc "/DAppVersion=$env:MAIL_VERSION" "/DPublishDir=$publish" "/O$($output.FullName)" installer/Mail.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload Windows distribution
         uses: actions/upload-artifact@v7
         with:
@@ -45,3 +57,31 @@ jobs:
           path: artifacts/mail-win-x64/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mail-${{ steps.version.outputs.value }}-win-x64-setup-${{ github.sha }}
+          path: artifacts/installer/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish installer on GitHub Releases
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIL_VERSION: ${{ steps.version.outputs.value }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:RELEASE_TAG -cne "v$env:MAIL_VERSION") {
+            throw "Release tag $env:RELEASE_TAG must match application version v$env:MAIL_VERSION."
+          }
+          $installer = "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe"
+          $assets = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name' 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if ($assets -contains [IO.Path]::GetFileName($installer)) { exit 0 }
+            gh release upload $env:RELEASE_TAG $installer
+          } else {
+            gh release create $env:RELEASE_TAG $installer --verify-tag --generate-notes --title "Mail $env:MAIL_VERSION"
+          }
+          exit $LASTEXITCODE
