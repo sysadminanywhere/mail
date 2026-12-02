@@ -506,6 +506,46 @@ public sealed class SqliteMailStore : IMailStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task DeleteCachedMessagesAsync(long folderId, IReadOnlyList<uint> uids,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM Messages WHERE FolderId = $folderId AND Uid = $uid;";
+        command.Parameters.AddWithValue("$folderId", folderId);
+        var uid = command.Parameters.Add("$uid", SqliteType.Integer);
+        foreach (var value in uids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            uid.Value = (long)value;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task DeleteCachedFoldersAsync(Guid accountId, IReadOnlyList<long> folderIds,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM Folders WHERE AccountId = $account AND Id = $folder;";
+        command.Parameters.AddWithValue("$account", accountId.ToString("D"));
+        var folder = command.Parameters.Add("$folder", SqliteType.Integer);
+        foreach (var id in folderIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            folder.Value = id;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<long> UpsertMessageAsync(
         MessageSummary message,
         CancellationToken cancellationToken = default)

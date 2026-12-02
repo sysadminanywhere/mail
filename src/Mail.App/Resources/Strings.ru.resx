@@ -64,7 +64,7 @@
   <data name="ImapHost" xml:space="preserve"><value>Сервер IMAP</value></data>
   <data name="SmtpHost" xml:space="preserve"><value>Сервер SMTP</value></data>
   <data name="Port" xml:space="preserve"><value>Порт</value></data>
-  <data name="UseSsl" xml:space="preserve"><value>SSL/TLS</value></data>
+  <data name="UseSsl" xml:space="preserve"><value>TLS сразу</value></data>
   <data name="Save" xml:space="preserve"><value>Сохранить</value></data>
   <data name="Cancel" xml:space="preserve"><value>Отмена</value></data>
   <data name="TestConnection" xml:space="preserve"><value>Проверить подключение</value></data>
@@ -189,4 +189,14 @@
   <data name="FormatUnderline" xml:space="preserve"><value>Подчёркнутый</value></data>
   <data name="NewMailNotification" xml:space="preserve"><value>Новых непрочитанных писем: {0}</value></data>
   <data name="UnreadInboxCount" xml:space="preserve"><value>Непрочитанных во входящих: {0}</value></data>
+  <data name="AlwaysShowRemoteImages" xml:space="preserve"><value>Всегда показывать от этого отправителя</value></data>
+  <data name="BlockRemoteImageSender" xml:space="preserve"><value>Блокировать изображения от этого отправителя</value></data>
+  <data name="RemoteImagesBlocked" xml:space="preserve"><value>Внешние изображения заблокированы.</value></data>
+  <data name="RemoteImagesLoading" xml:space="preserve"><value>Загрузка внешних изображений…</value></data>
+  <data name="RemoteImagesShown" xml:space="preserve"><value>Внешние изображения загружены.</value></data>
+  <data name="RemoteImagesUnavailable" xml:space="preserve"><value>Не удалось загрузить все внешние изображения.</value></data>
+  <data name="ShowRemoteImages" xml:space="preserve"><value>Показать изображения</value></data>
+  <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Письмо отправлено, но сохранить копию в «Отправленных» не удалось.</value></data>
+  <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Сохранить изменения в черновик перед закрытием?</value></data>
+  <data name="UseSslHint" xml:space="preserve"><value>Включить TLS сразу. Без этой галочки сервер должен поддерживать STARTTLS.</value></data>
 </root>

@@ -40,6 +40,12 @@ public interface IMailStore
 
     Task DeleteMessagesForFolderAsync(long folderId, CancellationToken cancellationToken = default);
 
+    Task DeleteCachedFoldersAsync(Guid accountId, IReadOnlyList<long> folderIds,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteCachedMessagesAsync(long folderId, IReadOnlyList<uint> uids,
+        CancellationToken cancellationToken = default);
+
     Task<long> UpsertMessageAsync(MessageSummary message, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(long folderId, CancellationToken cancellationToken = default);
     Task UpdateMessageFlagsAsync(long folderId, IReadOnlyList<(uint Uid, bool IsRead, bool IsFlagged)> flags,

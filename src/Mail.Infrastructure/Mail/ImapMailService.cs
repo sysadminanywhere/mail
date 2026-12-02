@@ -144,7 +144,7 @@ public sealed class ImapMailService : IMailService
             errors.Count == 0 ? null : string.Join(Environment.NewLine, errors));
     }
 
-    public async Task<int> SyncAccountAsync(
+    public async Task<AccountSyncResult> SyncAccountAsync(
         MailAccount account,
         IProgress<SyncProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -152,6 +152,7 @@ public sealed class ImapMailService : IMailService
         var password = await GetPasswordAsync(account.Id, cancellationToken);
 
         using var client = await ConnectImapAsync(account, password, cancellationToken);
+        var cachedFolders = await _store.GetFoldersAsync(account.Id, cancellationToken);
         var serverFolders = await GetServerFoldersAsync(client, cancellationToken);
         var folders = new List<(IMailFolder Server, MailFolder Entity)>();
 
@@ -173,6 +174,17 @@ public sealed class ImapMailService : IMailService
             folders.Add((serverFolder, entity));
         }
 
+        if (client.PersonalNamespaces.Count > 0)
+        {
+            var currentNames = serverFolders.Select(folder => folder.FullName).ToHashSet(StringComparer.Ordinal);
+            var removed = cachedFolders.Where(folder => !currentNames.Contains(folder.FullName))
+                .Select(folder => folder.Id).ToArray();
+            if (removed.Length > 0)
+            {
+                await _store.DeleteCachedFoldersAsync(account.Id, removed, cancellationToken);
+            }
+        }
+
         var syncable = folders
             .OrderBy(x => x.Entity.Role == FolderRole.Inbox ? 0 : 1)
             .ThenBy(x => x.Entity.DisplayName)
@@ -180,6 +192,7 @@ public sealed class ImapMailService : IMailService
 
         var done = 0;
         var newUnreadCount = 0;
+        var failedFolders = new List<string>();
         foreach (var (serverFolder, entity) in syncable)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -197,6 +210,7 @@ public sealed class ImapMailService : IMailService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // One broken folder must not stop the whole account sync.
+                failedFolders.Add(entity.DisplayName);
                 _logger.LogWarning(ex, "Failed to sync folder {Folder} for {Account}", entity.FullName, account.EmailAddress);
             }
 
@@ -204,7 +218,7 @@ public sealed class ImapMailService : IMailService
         }
 
         progress?.Report(new SyncProgress(account.Id, string.Empty, done, syncable.Count, 0));
-        return newUnreadCount;
+        return new AccountSyncResult(newUnreadCount, failedFolders);
     }
 
     public async Task SyncFolderAsync(
@@ -533,7 +547,10 @@ public sealed class ImapMailService : IMailService
             EnsureCurrentUidValidity(folder, source);
             var uid = new UniqueId(message.Uid);
             await source.AddFlagsAsync(uid, MessageFlags.Deleted, true, cancellationToken);
-            await source.ExpungeAsync(cancellationToken);
+            if (client.Capabilities.HasFlag(ImapCapabilities.UidPlus))
+            {
+                await source.ExpungeAsync([uid], cancellationToken);
+            }
         }
         finally
         {
@@ -629,11 +646,11 @@ public sealed class ImapMailService : IMailService
                 entity.UidNext = 0;
             }
 
-            var allUids = await serverFolder.SearchAsync(SearchQuery.All, cancellationToken);
             // Older caches hold only part of the mailbox. UIDNEXT alone cannot find those gaps.
             var cached = reset || entity.UidValidity == 0
                 ? new HashSet<uint>()
                 : (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken)).ToHashSet();
+            var allUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted, cancellationToken);
             var pending = allUids.Where(uid => !cached.Contains(uid.Id));
 
             if (cached.Count > 0)
@@ -687,13 +704,23 @@ public sealed class ImapMailService : IMailService
                     fetched));
             }
 
+            if (cached.Count > 0)
+            {
+                var serverUids = allUids.Select(uid => uid.Id).ToHashSet();
+                var removed = cached.Where(uid => !serverUids.Contains(uid)).ToArray();
+                if (removed.Length > 0)
+                {
+                    await _store.DeleteCachedMessagesAsync(entity.Id, removed, cancellationToken);
+                }
+            }
+
+            await _store.RefreshFolderCountsAsync(entity.Id, cancellationToken);
             await _store.UpdateFolderSyncStateAsync(
                 entity.Id,
                 serverFolder.UidValidity,
                 serverFolder.UidNext?.Id ?? 0,
                 DateTimeOffset.UtcNow,
                 cancellationToken);
-            await _store.RefreshFolderCountsAsync(entity.Id, cancellationToken);
 
             var refreshed = await _store.GetFolderAsync(entity.Id, cancellationToken);
             if (refreshed is not null)
@@ -750,7 +777,7 @@ public sealed class ImapMailService : IMailService
         ImapClient client,
         CancellationToken cancellationToken)
     {
-        var result = new Dictionary<string, IMailFolder>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, IMailFolder>(StringComparer.Ordinal);
 
         foreach (var folderNamespace in client.PersonalNamespaces)
         {
@@ -802,7 +829,7 @@ public sealed class ImapMailService : IMailService
     }
 
     private static SecureSocketOptions Security(bool useSsl) =>
-        useSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable;
+        useSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls;
 
     private static FolderRole DetectRole(IMailFolder folder)
     {

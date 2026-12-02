@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using System.Windows;
 using System.Windows.Documents;
+using Mail.App.Localization;
 using Mail.App.ViewModels;
 
 namespace Mail.App.Views;
@@ -12,6 +13,8 @@ public partial class ComposeWindow : Wpf.Ui.Controls.FluentWindow
 {
     private bool _closeRequested;
     private bool _updatingBody;
+    private bool _bodyEdited;
+    private bool _savingOnClose;
 
     public ComposeWindow(ComposeViewModel viewModel)
     {
@@ -36,6 +39,7 @@ public partial class ComposeWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (!_updatingBody)
             {
+                _bodyEdited = true;
                 viewModel.Body = ReadBody();
             }
         };
@@ -43,7 +47,43 @@ public partial class ComposeWindow : Wpf.Ui.Controls.FluentWindow
         viewModel.ReadFormatting = ReadFormatting;
         viewModel.PropertyChanged += OnViewModelChanged;
         viewModel.RequestClose += OnRequestClose;
-        Closing += (_, args) => args.Cancel = viewModel.IsBusy && !_closeRequested;
+        var initialFields = (viewModel.To, viewModel.Cc, viewModel.Bcc, viewModel.Subject);
+        var initialAttachments = viewModel.Attachments.Select(item => item.FilePath).ToArray();
+        Closing += (_, args) =>
+        {
+            if (_closeRequested)
+            {
+                return;
+            }
+
+            args.Cancel = viewModel.IsBusy || _savingOnClose;
+            if (args.Cancel || !_bodyEdited &&
+                initialFields == (viewModel.To, viewModel.Cc, viewModel.Bcc, viewModel.Subject) &&
+                initialAttachments.SequenceEqual(viewModel.Attachments.Select(item => item.FilePath)))
+            {
+                return;
+            }
+
+            var loc = LocalizationService.Instance;
+            var answer = MessageBox.Show(this, loc["UnsavedMessagePrompt"], loc["SaveDraft"],
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            args.Cancel = answer != MessageBoxResult.No;
+            if (answer == MessageBoxResult.Yes)
+            {
+                _savingOnClose = true;
+                Dispatcher.InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await viewModel.SaveDraftCommand.ExecuteAsync(null);
+                    }
+                    finally
+                    {
+                        _savingOnClose = false;
+                    }
+                });
+            }
+        };
         Closed += (_, _) =>
         {
             viewModel.ReadFormatting = null;
@@ -51,6 +91,8 @@ public partial class ComposeWindow : Wpf.Ui.Controls.FluentWindow
             viewModel.RequestClose -= OnRequestClose;
         };
     }
+
+    private void OnCancelClicked(object sender, RoutedEventArgs e) => Close();
 
     private TextRange BodyRange => new(BodyEditor.Document.ContentStart, BodyEditor.Document.ContentEnd);
 

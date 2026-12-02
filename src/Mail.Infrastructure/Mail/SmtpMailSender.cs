@@ -27,7 +27,7 @@ public sealed class SmtpMailSender : IMailSender
         _logger = logger;
     }
 
-    public async Task SendAsync(
+    public async Task<bool> SendAsync(
         MailAccount account,
         string to,
         string subject,
@@ -83,7 +83,7 @@ public sealed class SmtpMailSender : IMailSender
         await client.ConnectAsync(
             account.SmtpHost,
             account.SmtpPort,
-            account.SmtpUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
+            account.SmtpUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
             cancellationToken);
         await client.AuthenticateAsync(account.UserName, password, cancellationToken);
         var format = FormatOptions.Default.Clone();
@@ -99,7 +99,7 @@ public sealed class SmtpMailSender : IMailSender
             _logger.LogDebug(ex, "Could not close the SMTP session after the message was accepted");
         }
 
-        await TrySaveToSentAsync(account, password, message, cancellationToken);
+        return await TrySaveToSentAsync(account, password, message, cancellationToken);
     }
 
     private static void AddRecipients(InternetAddressList target, string? addresses)
@@ -122,7 +122,7 @@ public sealed class SmtpMailSender : IMailSender
         }
     }
 
-    private async Task TrySaveToSentAsync(
+    private async Task<bool> TrySaveToSentAsync(
         MailAccount account,
         string password,
         MimeMessage message,
@@ -134,7 +134,7 @@ public sealed class SmtpMailSender : IMailSender
             await client.ConnectAsync(
                 account.ImapHost,
                 account.ImapPort,
-                account.ImapUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable,
+                account.ImapUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
                 cancellationToken);
             await client.AuthenticateAsync(account.UserName, password, cancellationToken);
 
@@ -168,25 +168,17 @@ public sealed class SmtpMailSender : IMailSender
             if (sent is null)
             {
                 _logger.LogWarning("No Sent folder found for {Account}; the message was not copied", account.EmailAddress);
-                return;
+                return false;
             }
 
-            await sent.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
-            try
-            {
-                await sent.AppendAsync(new AppendRequest(message, MessageFlags.Seen), cancellationToken);
-            }
-            finally
-            {
-                await sent.CloseAsync(expunge: false, cancellationToken);
-            }
-
-            await client.DisconnectAsync(quit: true, cancellationToken);
+            await sent.AppendAsync(new AppendRequest(message, MessageFlags.Seen), cancellationToken);
+            return true;
         }
         catch (Exception ex)
         {
             // The message is already sent; a failed copy must not surface as a send error.
             _logger.LogWarning(ex, "Could not append the sent message to the Sent folder for {Account}", account.EmailAddress);
+            return false;
         }
     }
 }

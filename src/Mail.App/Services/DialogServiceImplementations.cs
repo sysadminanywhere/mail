@@ -38,7 +38,7 @@ public sealed class ComposeService : IComposeService
         _services = services;
     }
 
-    public bool ShowCompose(MailAccount? account, string to, string subject, string body,
+    public ComposeOutcome ShowCompose(MailAccount? account, string to, string subject, string body,
         IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
         MailReplyThread? replyThread = null)
     {
@@ -50,6 +50,7 @@ public sealed class ComposeService : IComposeService
             Owner = Application.Current.MainWindow,
         };
 
-        return window.ShowDialog() == true;
+        window.ShowDialog();
+        return viewModel.Outcome;
     }
 }

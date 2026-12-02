@@ -17,6 +17,8 @@ public sealed class AppSettings
 
     public HashSet<Guid> CollapsedAccountIds { get; set; } = [];
 
+    public HashSet<string> RemoteImageSenders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public static AppSettings Load()
     {
         AppSettings settings;
@@ -43,6 +45,8 @@ public sealed class AppSettings
         }
 
         settings.CollapsedAccountIds ??= [];
+        settings.RemoteImageSenders = new HashSet<string>(
+            settings.RemoteImageSenders ?? [], StringComparer.OrdinalIgnoreCase);
 
         _current = settings;
         return settings;

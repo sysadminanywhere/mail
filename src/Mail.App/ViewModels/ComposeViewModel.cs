@@ -3,6 +3,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Mail.App.Localization;
+using Mail.App.Services;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Microsoft.Extensions.Logging;
@@ -105,11 +106,11 @@ public sealed partial class ComposeViewModel : ObservableObject
         HasAttachments = Attachments.Count > 0;
         HasStatus = false;
         StatusMessage = string.Empty;
-        Saved = false;
+        Outcome = ComposeOutcome.Closed;
         _ = LoadAccountsAsync(preferredAccount);
     }
 
-    public bool Saved { get; private set; }
+    public ComposeOutcome Outcome { get; private set; }
 
     partial void OnSelectedAccountChanged(MailAccount? value)
     {
@@ -167,7 +168,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         try
         {
             var paths = Attachments.Select(a => a.FilePath).ToList();
-            await _mailSender.SendAsync(SelectedAccount, To, Subject, Body, paths, cc: Cc, bcc: Bcc,
+            var savedToSent = await _mailSender.SendAsync(SelectedAccount, To, Subject, Body, paths, cc: Cc, bcc: Bcc,
                 replyThread: _replyThread, htmlBody: ReadFormatting?.Invoke().Html);
             if (_draftId is { } draftId)
             {
@@ -181,7 +182,7 @@ public sealed partial class ComposeViewModel : ObservableObject
                 }
             }
 
-            Saved = true;
+            Outcome = savedToSent ? ComposeOutcome.Sent : ComposeOutcome.SentWithoutCopy;
             RequestClose?.Invoke(this, true);
         }
         catch (Exception ex)
@@ -261,12 +262,6 @@ public sealed partial class ComposeViewModel : ObservableObject
         {
             IsBusy = false;
         }
-    }
-
-    [RelayCommand]
-    private void Cancel()
-    {
-        RequestClose?.Invoke(this, false);
     }
 
     [RelayCommand]

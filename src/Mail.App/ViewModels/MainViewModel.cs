@@ -36,6 +36,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly HashSet<long> _updatingReadState = [];
 
     private CancellationTokenSource? _loadCancellation;
+    private string? _appliedSearch;
+    private CancellationTokenSource? _remoteImageCancellation;
+    private MessageBody? _readingBody;
+    private readonly HashSet<Uri> _remoteImageSources = [];
+    private readonly Dictionary<Uri, string> _remoteImageData = [];
     private bool _suppressSelection;
     private bool _suppressMessageSelection;
     private bool _initialized;
@@ -90,10 +95,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ArchiveMessageCommand))]
+    [NotifyPropertyChangedFor(nameof(CanAlwaysShowRemoteImages))]
     private MessageListItem? selectedMessage;
 
     [ObservableProperty]
     private string messageHtml = string.Empty;
+
+    [ObservableProperty]
+    private bool hasRemoteImages;
+
+    [ObservableProperty]
+    private bool isLoadingRemoteImages;
+
+    [ObservableProperty]
+    private bool remoteImagesLoaded;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAlwaysShowRemoteImages))]
+    private bool remoteImageSenderTrusted;
+
+    [ObservableProperty]
+    private string remoteImageStatus = string.Empty;
+
+    public bool CanAlwaysShowRemoteImages => !RemoteImageSenderTrusted &&
+        !string.IsNullOrWhiteSpace(SelectedMessage?.Message.FromAddress);
 
     [ObservableProperty]
     private bool hasSelectedMessage;
@@ -270,13 +295,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            await _store.SetMessageFlaggedAsync(item.Message.Id, next);
             await _mailService.SetFlaggedAsync(item.Account, item.Folder, item.Message, next);
+            await _store.SetMessageFlaggedAsync(item.Message.Id, next);
+            if (ActiveMessageFilter == MessageFilter.Flagged)
+            {
+                await LoadMessagesAsync(preserveSelection: true);
+            }
         }
         catch (Exception ex)
         {
             item.SetFlagged(!next);
-            await _store.SetMessageFlaggedAsync(item.Message.Id, !next);
             _logger.LogWarning(ex, "Failed to change the flagged state");
             StatusText = $"{LocalizationService.Instance["ErrorTitle"]}: {ex.Message}";
         }
@@ -292,6 +320,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         await SetReadStateAsync(item, item.IsUnread);
+        if (ActiveMessageFilter == MessageFilter.Unread)
+        {
+            await LoadMessagesAsync(preserveSelection: true);
+        }
     }
 
     [RelayCommand]
@@ -573,6 +605,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var folderId = await change();
             SearchText = string.Empty;
+            _appliedSearch = null;
             await ReloadSidebarAsync(selectUnified: false, selectFolderId: folderId);
             await LoadMessagesAsync();
             StatusText = loc.Format(successKey, name);
@@ -703,18 +736,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await changeOnServer();
             await _store.DeleteMessageAsync(item.Message.Id);
 
-            if (SelectedMessage == item)
+            if (SelectedMessage?.Message.Id == item.Message.Id)
             {
                 _suppressMessageSelection = true;
                 SelectedMessage = null;
                 _suppressMessageSelection = false;
-                HasSelectedMessage = false;
-                IsLoadingMessage = false;
-                MessageHtml = string.Empty;
-                ClearAttachments();
+                ResetReadingPane();
             }
 
-            Messages.Remove(item);
+            if (Messages.FirstOrDefault(message => message.Message.Id == item.Message.Id) is { } visible)
+            {
+                Messages.Remove(visible);
+            }
             HasMessages = Messages.Count > 0;
 
             if (_folders.TryGetValue(item.Message.FolderId, out var folder))
@@ -745,6 +778,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SearchAsync()
     {
+        _appliedSearch = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText.Trim();
         await LoadMessagesAsync();
     }
 
@@ -752,6 +786,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task ClearSearchAsync()
     {
         SearchText = string.Empty;
+        _appliedSearch = null;
         await LoadMessagesAsync();
     }
 
@@ -774,7 +809,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AppSettings.Save();
         ThemeService.Apply(value);
         IsDarkTheme = ThemeService.IsDark;
-        _ = RerenderMessageAsync();
+        RenderReadingBody();
     }
 
     partial void OnSettingsLanguageChanged(string value)
@@ -788,10 +823,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Compose()
     {
-        if (_composeService.ShowCompose(GetCurrentAccount(), string.Empty, string.Empty, string.Empty))
-        {
-            StatusText = LocalizationService.Instance["MessageSent"];
-        }
+        ReportComposeOutcome(_composeService.ShowCompose(GetCurrentAccount(), string.Empty, string.Empty, string.Empty));
     }
 
     [RelayCommand]
@@ -815,10 +847,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             var account = await _store.GetAccountAsync(draft.AccountId);
-            if (account is not null &&
-                _composeService.ShowCompose(account, string.Empty, string.Empty, string.Empty, draft: draft))
+            if (account is not null)
             {
-                StatusText = loc["MessageSent"];
+                ReportComposeOutcome(_composeService.ShowCompose(account, string.Empty, string.Empty, string.Empty, draft: draft));
             }
         }
         catch (Exception ex)
@@ -888,10 +919,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             $"{item.FullDateText}, {item.FromLine}");
         var bodyText = $"\n\n{quoteHeader}\n{quoted}";
 
-        if (ReferenceEquals(SelectedMessage, item) &&
-            _composeService.ShowCompose(item.Account, to, subject, bodyText, cc: cc, replyThread: thread))
+        if (ReferenceEquals(SelectedMessage, item))
         {
-            StatusText = LocalizationService.Instance["MessageSent"];
+            ReportComposeOutcome(_composeService.ShowCompose(item.Account, to, subject, bodyText, cc: cc, replyThread: thread));
         }
     }
 
@@ -949,9 +979,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             "ForwardHeader", item.FromLine, item.FullDateText, item.Message.Subject);
         var originalText = string.IsNullOrWhiteSpace(body.Text) ? StripHtml(body.Html) : body.Text;
 
-        if (_composeService.ShowCompose(item.Account, string.Empty, subject, $"\n\n{header}\n\n{originalText}", paths))
+        ReportComposeOutcome(_composeService.ShowCompose(item.Account, string.Empty, subject, $"\n\n{header}\n\n{originalText}", paths));
+    }
+
+    private void ReportComposeOutcome(ComposeOutcome outcome)
+    {
+        if (outcome != ComposeOutcome.Closed)
         {
-            StatusText = LocalizationService.Instance["MessageSent"];
+            StatusText = LocalizationService.Instance[outcome == ComposeOutcome.Sent ? "MessageSent" : "MessageSentWithoutCopy"];
         }
     }
 
@@ -965,24 +1000,41 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _ = LoadMessagesAsync();
     }
 
-    partial void OnSelectedMessageChanged(MessageListItem? value)
+    partial void OnSelectedMessageChanged(MessageListItem? oldValue, MessageListItem? newValue)
     {
         if (_suppressMessageSelection)
         {
             return;
         }
 
-        if (value is null)
+        ResetReadingPane();
+        if (ActiveMessageFilter == MessageFilter.Unread && oldValue is { IsUnread: false })
         {
-            HasSelectedMessage = false;
-            IsLoadingMessage = false;
-            MessageHtml = string.Empty;
-            ClearAttachments();
-            return;
+            // Defer removal until WPF finishes changing the list selection.
+            _ = _syncTimer.Dispatcher.InvokeAsync(() => RemoveReadMessageFromUnreadList(oldValue));
         }
+        if (newValue is not null)
+        {
+            HasSelectedMessage = true;
+            _ = OpenMessageAsync(newValue);
+        }
+    }
 
-        HasSelectedMessage = true;
-        _ = OpenMessageAsync(value);
+    private void ResetReadingPane()
+    {
+        CancelRemoteImageLoad();
+        _readingBody = null;
+        _remoteImageSources.Clear();
+        _remoteImageData.Clear();
+        HasRemoteImages = false;
+        RemoteImagesLoaded = false;
+        RemoteImageSenderTrusted = false;
+        RemoteImageStatus = string.Empty;
+
+        HasSelectedMessage = false;
+        IsLoadingMessage = false;
+        MessageHtml = string.Empty;
+        ClearAttachments();
     }
 
     [RelayCommand]
@@ -1088,7 +1140,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SettingsAccount = accounts.FirstOrDefault(account => account.Id == settingsAccountId) ?? accounts.FirstOrDefault();
     }
 
-    private async Task LoadMessagesAsync()
+    private async Task LoadMessagesAsync(bool preserveSelection = false)
     {
         var item = SelectedSidebarItem;
         if (item is not { IsSelectable: true })
@@ -1097,14 +1149,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         _loadCancellation?.Cancel();
-        _loadCancellation?.Dispose();
         var cancellation = new CancellationTokenSource();
         _loadCancellation = cancellation;
         var cancellationToken = cancellation.Token;
 
         try
         {
-            var search = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText.Trim();
+            var search = _appliedSearch;
             var filter = ActiveMessageFilter;
             // SQLite reads synchronously. Keep large folders off the dispatcher.
             var messages = await Task.Run(async () =>
@@ -1128,15 +1179,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
 
             FolderTitle = item.IsUnified ? LocalizationService.Instance["UnifiedInbox"] : item.Title;
+            MessageListItem? selection = null;
+            if (preserveSelection && SelectedMessage is { } current &&
+                messages.FirstOrDefault(candidate => candidate.Message.Id == current.Message.Id) is { } latest)
+            {
+                current.RefreshFrom(latest);
+                messages[messages.IndexOf(latest)] = current;
+                selection = current;
+            }
+
             _suppressMessageSelection = true;
             SelectedMessage = null;
             Messages = messages;
+            SelectedMessage = selection;
             _suppressMessageSelection = false;
 
-            HasSelectedMessage = false;
-            IsLoadingMessage = false;
-            MessageHtml = string.Empty;
-            ClearAttachments();
+            if (selection is null)
+            {
+                ResetReadingPane();
+            }
             HasMessages = Messages.Count > 0;
             IsMessageListFiltered = search is not null || filter != MessageFilter.All;
             UpdateFolderSubtitle();
@@ -1197,8 +1258,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             UpdateAttachments(body.Attachments);
-            MessageHtml = MessageHtmlRenderer.Render(body, IsDarkTheme);
+            _readingBody = body;
+            MessageHtml = MessageHtmlRenderer.Render(body, IsDarkTheme, remoteSources: _remoteImageSources);
+            HasRemoteImages = _remoteImageSources.Count > 0;
+            RemoteImageStatus = LocalizationService.Instance["RemoteImagesBlocked"];
+            RemoteImageSenderTrusted = AppSettings.Current.RemoteImageSenders.Contains(item.Message.FromAddress.Trim());
             HasSelectedMessage = true;
+            if (HasRemoteImages && RemoteImageSenderTrusted)
+            {
+                _ = ShowRemoteImagesAsync();
+            }
 
             if (item.IsUnread)
             {
@@ -1243,6 +1312,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             item.SetRead(isRead);
+            RemoveReadMessageFromUnreadList(item);
             if (_folders.TryGetValue(item.Message.FolderId, out var folder))
             {
                 folder.UnreadCount = unreadCount.Value;
@@ -1262,6 +1332,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void RemoveReadMessageFromUnreadList(MessageListItem item)
+    {
+        if (ActiveMessageFilter == MessageFilter.Unread && !item.IsUnread &&
+            !ReferenceEquals(SelectedMessage, item) && Messages.Remove(item))
+        {
+            HasMessages = Messages.Count > 0;
+            UpdateFolderSubtitle();
+        }
+    }
+
     private async Task SyncAllAsync()
     {
         if (IsSyncing)
@@ -1273,22 +1353,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            var accounts = _accounts.Values.ToList();
+            var accounts = _accounts.Values.Where(account => account.IsEnabled).ToList();
             var errors = new List<string>();
             var newUnreadCount = 0;
 
             foreach (var account in accounts)
             {
-                var password = await _credentials.GetPasswordAsync(account.Id);
-                if (password is null)
-                {
-                    continue;
-                }
-
                 StatusText = $"{LocalizationService.Instance["Syncing"]} {account.EmailAddress}";
 
                 try
                 {
+                    if (await _credentials.GetPasswordAsync(account.Id) is null)
+                    {
+                        continue;
+                    }
+
                     var progress = new Progress<SyncProgress>(p =>
                     {
                         if (!string.IsNullOrEmpty(p.FolderName))
@@ -1297,7 +1376,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         }
                     });
 
-                    newUnreadCount += await _mailService.SyncAccountAsync(account, progress);
+                    var result = await _mailService.SyncAccountAsync(account, progress);
+                    newUnreadCount += result.NewUnreadCount;
+                    if (result.FailedFolders.Count > 0)
+                    {
+                        errors.Add($"{account.EmailAddress}: {string.Join(", ", result.FailedFolders)}");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1313,11 +1397,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             var current = SelectedSidebarItem;
             await ReloadSidebarAsync(current?.IsUnified == true, current?.Folder?.Id);
-            await LoadMessagesAsync();
+            await LoadMessagesAsync(preserveSelection: true);
 
             StatusText = errors.Count == 0
                 ? $"{LocalizationService.Instance["SyncDone"]} {DateTime.Now:HH:mm}"
                 : $"{LocalizationService.Instance["SyncFailed"]}: {string.Join("; ", errors)}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to refresh the mailbox after synchronization");
+            StatusText = $"{LocalizationService.Instance["SyncFailed"]}: {ex.Message}";
         }
         finally
         {
@@ -1327,7 +1416,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task SyncSingleAccountAsync(MailAccount account)
     {
-        if (IsSyncing)
+        if (IsSyncing || !account.IsEnabled)
         {
             return;
         }
@@ -1338,12 +1427,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             StatusText = $"{LocalizationService.Instance["Syncing"]} {account.EmailAddress}";
             var progress = new Progress<SyncProgress>(p => StatusText = $"{LocalizationService.Instance["Syncing"]} {p.FolderName}");
-            var newUnreadCount = await _mailService.SyncAccountAsync(account, progress);
-            if (newUnreadCount > 0)
+            var result = await _mailService.SyncAccountAsync(account, progress);
+            if (result.NewUnreadCount > 0)
             {
-                NewMailReceived?.Invoke(this, newUnreadCount);
+                NewMailReceived?.Invoke(this, result.NewUnreadCount);
             }
-            StatusText = $"{LocalizationService.Instance["SyncDone"]} {DateTime.Now:HH:mm}";
+            var loc = LocalizationService.Instance;
+            StatusText = result.FailedFolders.Count == 0
+                ? $"{loc["SyncDone"]} {DateTime.Now:HH:mm}"
+                : $"{loc["SyncFailed"]}: {string.Join(", ", result.FailedFolders)}";
         }
         catch (Exception ex)
         {
@@ -1356,18 +1448,97 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RerenderMessageAsync()
+    [RelayCommand]
+    private async Task ShowRemoteImagesAsync()
     {
-        var item = SelectedMessage;
-        if (item is null)
+        if (!HasRemoteImages || IsLoadingRemoteImages || RemoteImagesLoaded)
         {
             return;
         }
 
-        var body = await _store.GetBodyAsync(item.Message.Id);
-        if (body is not null && ReferenceEquals(SelectedMessage, item))
+        var sources = _remoteImageSources.Where(source => !_remoteImageData.ContainsKey(source)).ToArray();
+        using var cancellation = new CancellationTokenSource();
+        _remoteImageCancellation = cancellation;
+        IsLoadingRemoteImages = true;
+        RemoteImageStatus = LocalizationService.Instance["RemoteImagesLoading"];
+        try
         {
-            MessageHtml = MessageHtmlRenderer.Render(body, IsDarkTheme);
+            var images = await RemoteMessageImages.LoadAsync(sources, cancellation.Token);
+            if (!ReferenceEquals(_remoteImageCancellation, cancellation))
+            {
+                return;
+            }
+
+            foreach (var (source, dataUrl) in images)
+            {
+                _remoteImageData[source] = dataUrl;
+            }
+
+            RemoteImagesLoaded = _remoteImageData.Count == _remoteImageSources.Count;
+            RemoteImageStatus = LocalizationService.Instance[
+                RemoteImagesLoaded ? "RemoteImagesShown" : "RemoteImagesUnavailable"];
+            if (images.Count > 0)
+            {
+                RenderReadingBody();
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The message changed or the user revoked permission.
+        }
+        finally
+        {
+            if (ReferenceEquals(_remoteImageCancellation, cancellation))
+            {
+                _remoteImageCancellation = null;
+                IsLoadingRemoteImages = false;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private Task AlwaysShowRemoteImagesAsync()
+    {
+        if (!HasRemoteImages || !CanAlwaysShowRemoteImages || SelectedMessage is not { } item)
+        {
+            return Task.CompletedTask;
+        }
+
+        AppSettings.Current.RemoteImageSenders.Add(item.Message.FromAddress.Trim());
+        AppSettings.Save();
+        RemoteImageSenderTrusted = true;
+        return ShowRemoteImagesAsync();
+    }
+
+    [RelayCommand]
+    private void BlockRemoteImageSender()
+    {
+        if (SelectedMessage is not { } item || !AppSettings.Current.RemoteImageSenders.Remove(item.Message.FromAddress.Trim()))
+        {
+            return;
+        }
+
+        AppSettings.Save();
+        CancelRemoteImageLoad();
+        _remoteImageData.Clear();
+        RemoteImageSenderTrusted = false;
+        RemoteImagesLoaded = false;
+        RemoteImageStatus = LocalizationService.Instance["RemoteImagesBlocked"];
+        RenderReadingBody();
+    }
+
+    private void CancelRemoteImageLoad()
+    {
+        _remoteImageCancellation?.Cancel();
+        _remoteImageCancellation = null;
+        IsLoadingRemoteImages = false;
+    }
+
+    private void RenderReadingBody()
+    {
+        if (_readingBody is { } body)
+        {
+            MessageHtml = MessageHtmlRenderer.Render(body, IsDarkTheme, remoteImages: _remoteImageData);
         }
     }
 
@@ -1455,7 +1626,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var current = SelectedSidebarItem;
         await ReloadSidebarAsync(current?.IsUnified == true, current?.Folder?.Id);
-        await LoadMessagesAsync();
+        await LoadMessagesAsync(preserveSelection: true);
     }
 
     private static string StripHtml(string? html)
@@ -1470,9 +1641,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        CancelRemoteImageLoad();
         _syncTimer.Stop();
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
         _loadCancellation?.Cancel();
-        _loadCancellation?.Dispose();
     }
 }

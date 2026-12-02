@@ -2,9 +2,10 @@ namespace Mail.Core;
 
 public static class AppPaths
 {
-    public static string DataDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MailApp");
+    public static string DataDirectory { get; } =
+        Environment.GetEnvironmentVariable("MAILAPP_DATA_DIRECTORY") is { Length: > 0 } directory
+            ? Path.GetFullPath(directory)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MailApp");
 
     public static string DatabasePath => Path.Combine(DataDirectory, "mail.db");
 

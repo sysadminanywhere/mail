@@ -260,8 +260,9 @@
                     IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
                 <ui:Button
                     Margin="0,0,8,0"
-                    Command="{Binding CancelCommand}"
-                    Content="{loc:Loc Cancel}" />
+                    Click="OnCancelClicked"
+                    Content="{loc:Loc Cancel}"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
                 <ui:Button
                     Appearance="Primary"
                     Command="{Binding SendCommand}"

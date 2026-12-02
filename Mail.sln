@@ -8,6 +8,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Mail.Core", "src\Mail.Core\
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Mail.Infrastructure", "src\Mail.Infrastructure\Mail.Infrastructure.csproj", "{C3333333-3333-3333-3333-333333333333}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Mail.SmokeTests", "tests\Mail.SmokeTests\Mail.SmokeTests.csproj", "{6051C98A-9626-4106-A32F-B92D0DA2BB4D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -26,9 +30,16 @@ Global
 		{C3333333-3333-3333-3333-333333333333}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C3333333-3333-3333-3333-333333333333}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C3333333-3333-3333-3333-333333333333}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6051C98A-9626-4106-A32F-B92D0DA2BB4D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6051C98A-9626-4106-A32F-B92D0DA2BB4D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6051C98A-9626-4106-A32F-B92D0DA2BB4D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6051C98A-9626-4106-A32F-B92D0DA2BB4D}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{6051C98A-9626-4106-A32F-B92D0DA2BB4D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D4444444-4444-4444-4444-444444444444}

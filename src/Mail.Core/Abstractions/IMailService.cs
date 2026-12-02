@@ -12,7 +12,7 @@ public interface IMailService
         string password,
         CancellationToken cancellationToken = default);
 
-    Task<int> SyncAccountAsync(
+    Task<AccountSyncResult> SyncAccountAsync(
         MailAccount account,
         IProgress<SyncProgress>? progress = null,
         CancellationToken cancellationToken = default);

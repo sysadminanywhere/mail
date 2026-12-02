@@ -121,6 +121,7 @@
                 <CheckBox
                     Margin="0,10,0,0"
                     Content="{loc:Loc UseSsl}"
+                    ToolTip="{loc:Loc UseSslHint}"
                     IsChecked="{Binding ImapUseSsl}" />
 
                 <TextBlock
@@ -148,6 +149,7 @@
                 <CheckBox
                     Margin="0,10,0,0"
                     Content="{loc:Loc UseSsl}"
+                    ToolTip="{loc:Loc UseSslHint}"
                     IsChecked="{Binding SmtpUseSsl}" />
 
                 <TextBlock

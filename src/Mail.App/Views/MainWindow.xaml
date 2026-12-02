@@ -22,6 +22,60 @@
     mc:Ignorable="d">
 
     <ui:FluentWindow.Resources>
+        <SolidColorBrush x:Key="SidebarTextBrush" Color="#F3F7FC" />
+        <SolidColorBrush x:Key="SidebarMutedBrush" Color="#B7C7DA" />
+        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#304861" />
+        <SolidColorBrush x:Key="SidebarSelectedBrush" Color="#355472" />
+        <SolidColorBrush x:Key="SidebarAccentBrush" Color="#82C8FD" />
+
+        <Style x:Key="WorkspaceSurfaceStyle" TargetType="Border" BasedOn="{StaticResource MailSurfaceStyle}">
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+
+        <Style x:Key="FlatCommandStyle" TargetType="ui:Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Setter Property="Padding" Value="7,5" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ui:Button">
+                        <Border x:Name="CommandSurface" Padding="{TemplateBinding Padding}"
+                                Background="Transparent" BorderThickness="1" CornerRadius="6">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal">
+                                <ContentPresenter x:Name="CommandIcon" Margin="0,0,6,0"
+                                                  VerticalAlignment="Center" ContentSource="Icon" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Icon" Value="{x:Null}">
+                                <Setter TargetName="CommandIcon" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CommandSurface" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CommandSurface" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="CommandSurface" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="CommandSurface" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RibbonDividerStyle" TargetType="Border">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="8,6" />
+            <Setter Property="Background" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+        </Style>
+
         <Style x:Key="PaneSplitterStyle" TargetType="GridSplitter">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="Background" Value="Transparent" />
@@ -49,12 +103,13 @@
                     Margin="10,0,10,0"
                     VerticalAlignment="Center"
                     FontSize="16"
-                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                    Foreground="{StaticResource SidebarMutedBrush}"
                     Symbol="{Binding Icon}" />
                 <TextBlock
                     Grid.Column="1"
                     VerticalAlignment="Center"
                     FontSize="13"
+                    Foreground="{StaticResource SidebarTextBrush}"
                     Text="{Binding Title}"
                     TextTrimming="CharacterEllipsis" />
                 <Border
@@ -105,12 +160,13 @@
                         <TextBlock
                             FontSize="12"
                             FontWeight="SemiBold"
+                            Foreground="{StaticResource SidebarTextBrush}"
                             Text="{Binding Title}"
                             TextTrimming="CharacterEllipsis" />
                         <TextBlock
                             Margin="0,1,0,0"
                             FontSize="11"
-                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Foreground="{StaticResource SidebarMutedBrush}"
                             Text="{Binding Subtitle}"
                             TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -126,7 +182,7 @@
                             Text="{Binding BadgeText}" />
                     </Border>
                     <ui:SymbolIcon Grid.Column="3" Margin="8,0,0,0" FontSize="13" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                   Foreground="{StaticResource SidebarMutedBrush}">
                         <ui:SymbolIcon.Style>
                             <Style TargetType="ui:SymbolIcon">
                                 <Setter Property="Symbol" Value="ChevronRight24" />
@@ -171,21 +227,21 @@
                                     Height="18"
                                     HorizontalAlignment="Left"
                                     VerticalAlignment="Center"
-                                    Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                    Background="{StaticResource SidebarAccentBrush}"
                                     CornerRadius="2"
                                     Visibility="Collapsed" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Root" Property="Background" Value="{StaticResource SidebarHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                <Setter TargetName="Root" Property="Background" Value="{StaticResource SidebarSelectedBrush}" />
                                 <Setter TargetName="SelectionIndicator" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{StaticResource SidebarAccentBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -208,22 +264,35 @@
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border
                             x:Name="Root"
-                            Margin="8,2"
+                            Margin="4,0"
                             Background="Transparent"
                             BorderThickness="1"
-                            CornerRadius="8">
-                            <ContentPresenter />
+                            CornerRadius="5">
+                            <Border BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                            </Border>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding IsUnread}" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}" />
-                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                <Setter TargetName="Root" Property="Background" Value="#E3F0FF" />
                             </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                                    <Condition Binding="{Binding DataContext.IsDarkTheme, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Root" Property="Background" Value="#263E59" />
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                                    <Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                            </MultiDataTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                             </Trigger>
@@ -234,20 +303,22 @@
         </Style>
 
         <DataTemplate x:Key="MessageItemTemplate">
-            <Grid Margin="0,2">
+            <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="4" />
+                    <ColumnDefinition Width="10" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border
-                    Width="3"
-                    Margin="0,9"
-                    HorizontalAlignment="Left"
-                    Background="{Binding AccountColor, Converter={StaticResource StringToBrush}}"
-                    CornerRadius="1.5" />
+                <Border Background="Transparent" ToolTip="{Binding AccountLabel}">
+                    <Border
+                        Width="2"
+                        Margin="0,9"
+                        HorizontalAlignment="Left"
+                        Background="{Binding AccountColor, Converter={StaticResource StringToBrush}}"
+                        CornerRadius="1" />
+                </Border>
 
-                <Grid Grid.Column="1" Margin="11,9,10,9">
+                <Grid Grid.Column="1" Margin="4,5,8,7">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -260,7 +331,6 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <Ellipse
@@ -271,7 +341,7 @@
                             Fill="{DynamicResource AccentFillColorDefaultBrush}">
                             <Ellipse.Style>
                                 <Style TargetType="Ellipse">
-                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Setter Property="Visibility" Value="Hidden" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsUnread}" Value="True">
                                             <Setter Property="Visibility" Value="Visible" />
@@ -299,46 +369,23 @@
                             </TextBlock.Style>
                         </TextBlock>
 
-                        <Border
-                            Grid.Column="2"
-                            MaxWidth="90"
-                            Margin="6,0,4,0"
-                            Padding="5,1"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Background="{Binding AccountColor, Converter={StaticResource StringToBrush}}"
-                            CornerRadius="4">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsUnified}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <TextBlock
-                                FontSize="10"
-                                Foreground="White"
-                                Text="{Binding AccountLabel}"
-                                TextTrimming="CharacterEllipsis" />
-                        </Border>
-
                         <TextBlock
-                            Grid.Column="3"
+                            Grid.Column="2"
                             Margin="4,0,4,0"
                             VerticalAlignment="Center"
                             FontSize="11"
                             Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                            Text="{Binding DateText}" />
+                            Text="{Binding DateText}"
+                            ToolTip="{Binding FullDateText}" />
 
                         <ui:Button
-                            Grid.Column="4"
+                            Grid.Column="3"
                             Width="26"
                             Height="26"
+                            MinWidth="0"
+                            MinHeight="0"
                             Padding="0"
-                            Appearance="Transparent"
+                            Style="{StaticResource FlatCommandStyle}"
                             Command="{Binding DataContext.ToggleFlagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                             CommandParameter="{Binding}"
                             Focusable="False"
@@ -361,13 +408,13 @@
 
                     <TextBlock
                         Grid.Row="1"
-                        Margin="13,4,0,0"
+                        Margin="13,2,0,0"
                         FontSize="14"
                         Text="{Binding SubjectText}"
                         TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="FontWeight" Value="Medium" />
+                                <Setter Property="FontWeight" Value="Normal" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsUnread}" Value="True">
                                         <Setter Property="FontWeight" Value="SemiBold" />
@@ -377,7 +424,7 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <DockPanel Grid.Row="2" Margin="13,2,0,0">
+                    <DockPanel Grid.Row="2" Margin="13,4,0,0">
                         <ui:SymbolIcon
                             DockPanel.Dock="Right"
                             Margin="6,0,0,0"
@@ -396,7 +443,20 @@
         </DataTemplate>
     </ui:FluentWindow.Resources>
 
-    <Grid>
+    <Grid x:Name="MailShell">
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Setter Property="Background" Value="#F2F5FA" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsDarkTheme}" Value="True">
+                        <Setter Property="Background" Value="#171D26" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -405,142 +465,82 @@
 
         <ui:TitleBar
             Grid.Row="0"
-            Icon="{ui:SymbolIcon Mail24}"
+            ButtonsForeground="{DynamicResource TextFillColorPrimaryBrush}"
             Title="{loc:Loc AppTitle}">
-            <ui:TitleBar.Header>
-                <ui:Button
-                    Height="36"
-                    Margin="16,0,0,0"
-                    Padding="12,4"
-                    VerticalAlignment="Center"
-                    Appearance="Primary"
-                    Command="{Binding ComposeCommand}"
-                    Content="{loc:Loc NewMessage}"
-                    Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
-                    <ui:Button.Icon>
-                        <ui:SymbolIcon FontSize="14" Symbol="Edit24" />
-                    </ui:Button.Icon>
-                </ui:Button>
-            </ui:TitleBar.Header>
-            <ui:TitleBar.CenterContent>
-                <DockPanel
-                    Width="300"
-                    Margin="16,0,0,0"
-                    VerticalAlignment="Center"
-                    Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
-                    <ui:Button
-                        DockPanel.Dock="Right"
-                        Width="36"
-                        Height="36"
-                        Margin="6,0,0,0"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="{loc:Loc Search}"
-                        Command="{Binding SearchCommand}"
-                        Style="{StaticResource IconButtonStyle}"
-                        ToolTip="{loc:Loc Search}">
-                        <ui:SymbolIcon FontSize="14" Symbol="Search24" />
-                    </ui:Button>
-                    <ui:Button
-                        DockPanel.Dock="Right"
-                        Height="36"
-                        Margin="6,0,0,0"
-                        AutomationProperties.Name="{loc:Loc ClearSearch}"
-                        Command="{Binding ClearSearchCommand}"
-                        Style="{StaticResource IconButtonStyle}"
-                        ToolTip="{loc:Loc ClearSearch}"
-                        Visibility="{Binding HasSearchText, Converter={StaticResource BoolToVisibility}}">
-                        <ui:SymbolIcon FontSize="14" Symbol="Dismiss24" />
-                    </ui:Button>
-                    <ui:TextBox
-                        Height="36"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="{loc:Loc Search}"
-                        PlaceholderText="{loc:Loc SearchPlaceholder}"
-                        Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}">
-                        <ui:TextBox.InputBindings>
-                            <KeyBinding Key="Enter" Command="{Binding SearchCommand}" />
-                        </ui:TextBox.InputBindings>
-                    </ui:TextBox>
-                </DockPanel>
-            </ui:TitleBar.CenterContent>
-            <ui:TitleBar.TrailingContent>
-                <StackPanel
-                    Margin="0,0,10,0"
-                    VerticalAlignment="Center"
-                    Orientation="Horizontal">
-                    <ui:ProgressRing
-                        Width="18"
-                        Height="18"
-                        Margin="0,0,8,0"
-                        IsIndeterminate="True"
-                        Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVisibility}}" />
-                    <ui:Button
-                        Command="{Binding RefreshCommand}"
-                        Style="{StaticResource IconButtonStyle}"
-                        ToolTip="{loc:Loc Refresh}">
-                        <ui:SymbolIcon FontSize="14" Symbol="ArrowSync24" />
-                    </ui:Button>
-                    <ui:Button
-                        AutomationProperties.Name="{loc:Loc LocalDrafts}"
-                        Command="{Binding OpenDraftsCommand}"
-                        Style="{StaticResource IconButtonStyle}"
-                        ToolTip="{loc:Loc LocalDrafts}">
-                        <ui:SymbolIcon FontSize="16" Symbol="Drafts24" />
-                    </ui:Button>
-                    <ui:Button
-                        AutomationProperties.Name="{loc:Loc Settings}"
-                        Command="{Binding OpenSettingsCommand}"
-                        Style="{StaticResource IconButtonStyle}"
-                        ToolTip="{loc:Loc Settings}">
-                        <ui:SymbolIcon FontSize="16" Symbol="Settings24" />
-                    </ui:Button>
-                </StackPanel>
-            </ui:TitleBar.TrailingContent>
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Width="19" Height="19"
+                              Source="pack://application:,,,/Mail.App;component/Assets/Mail.ico" />
+            </ui:TitleBar.Icon>
         </ui:TitleBar>
 
-        <Grid Grid.Row="1" Margin="16,2,16,12">
+        <Grid Grid.Row="1" Margin="0,0,10,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="238" MinWidth="204" MaxWidth="340" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="0.76*" MinWidth="300" />
-                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="224" MinWidth="192" MaxWidth="340" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="0.62*" MinWidth="285" />
+                <ColumnDefinition Width="6" />
                 <ColumnDefinition Width="*" MinWidth="340" />
             </Grid.ColumnDefinitions>
 
             <!--  Sidebar  -->
-            <Grid Grid.Column="0">
+            <Border Grid.Column="0" CornerRadius="0,10,10,0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#28465F" Offset="0" />
+                        <GradientStop Color="#1C3047" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Grid Grid.Column="0" Margin="6,8,6,6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <DockPanel Margin="12,2,8,3">
+                <ui:Button
+                    Margin="8,4,8,10"
+                    Padding="10,6"
+                    MinHeight="38"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Appearance="Primary"
+                    CornerRadius="7"
+                    Command="{Binding ComposeCommand}"
+                    Content="{loc:Loc NewMessage}">
+                    <ui:Button.Icon>
+                        <ui:SymbolIcon FontSize="16" Symbol="Edit24" />
+                    </ui:Button.Icon>
+                </ui:Button>
+
+                <DockPanel Grid.Row="1" Margin="12,2,8,3">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <ui:Button
                             AutomationProperties.Name="{loc:Loc NewFolder}"
                             Command="{Binding CreateFolderCommand}"
-                            Style="{StaticResource IconButtonStyle}"
+                            Style="{StaticResource FlatCommandStyle}"
                             ToolTip="{loc:Loc NewFolder}">
-                            <ui:SymbolIcon FontSize="16" Symbol="FolderAdd24" />
+                            <ui:SymbolIcon FontSize="16" Foreground="{StaticResource SidebarMutedBrush}" Symbol="FolderAdd24" />
                         </ui:Button>
                         <ui:Button
                             AutomationProperties.Name="{loc:Loc RenameFolder}"
                             Command="{Binding RenameFolderCommand}"
-                            Style="{StaticResource IconButtonStyle}"
+                            Style="{StaticResource FlatCommandStyle}"
                             ToolTip="{loc:Loc RenameFolder}">
-                            <ui:SymbolIcon FontSize="16" Symbol="Rename24" />
+                            <ui:SymbolIcon FontSize="16" Foreground="{StaticResource SidebarMutedBrush}" Symbol="Rename24" />
                         </ui:Button>
                     </StackPanel>
                     <TextBlock
                         VerticalAlignment="Center"
                         FontSize="13"
                         FontWeight="SemiBold"
-                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Foreground="{StaticResource SidebarMutedBrush}"
                         Text="{loc:Loc Accounts}" />
                 </DockPanel>
 
                 <ListBox
-                    Grid.Row="1"
+                    Grid.Row="2"
                     Background="Transparent"
                     BorderThickness="0"
                     ItemContainerStyle="{StaticResource SidebarItemStyle}"
@@ -548,6 +548,43 @@
                     ItemsSource="{Binding SidebarItems}"
                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                     SelectedItem="{Binding SelectedSidebarItem, Mode=TwoWay}" />
+
+                <Border Grid.Row="3" Margin="8,6,8,0" Padding="0,8,0,0"
+                        BorderBrush="{StaticResource SidebarHoverBrush}" BorderThickness="0,1,0,0">
+                    <DockPanel>
+                        <ui:ProgressRing
+                            DockPanel.Dock="Right"
+                            Width="16"
+                            Height="16"
+                            Margin="4"
+                            Foreground="{StaticResource SidebarAccentBrush}"
+                            IsIndeterminate="True"
+                            Visibility="{Binding IsSyncing, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button
+                                AutomationProperties.Name="{loc:Loc Refresh}"
+                                Command="{Binding RefreshCommand}"
+                                Style="{StaticResource FlatCommandStyle}"
+                                ToolTip="{loc:Loc Refresh}">
+                                <ui:SymbolIcon FontSize="17" Foreground="{StaticResource SidebarTextBrush}" Symbol="ArrowSync24" />
+                            </ui:Button>
+                            <ui:Button
+                                AutomationProperties.Name="{loc:Loc LocalDrafts}"
+                                Command="{Binding OpenDraftsCommand}"
+                                Style="{StaticResource FlatCommandStyle}"
+                                ToolTip="{loc:Loc LocalDrafts}">
+                                <ui:SymbolIcon FontSize="17" Foreground="{StaticResource SidebarTextBrush}" Symbol="Drafts24" />
+                            </ui:Button>
+                            <ui:Button
+                                AutomationProperties.Name="{loc:Loc Settings}"
+                                Command="{Binding OpenSettingsCommand}"
+                                Style="{StaticResource FlatCommandStyle}"
+                                ToolTip="{loc:Loc Settings}">
+                                <ui:SymbolIcon FontSize="17" Foreground="{StaticResource SidebarTextBrush}" Symbol="Settings24" />
+                            </ui:Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
             </Grid>
 
             <GridSplitter
@@ -555,7 +592,7 @@
                 Style="{StaticResource PaneSplitterStyle}" />
 
             <!--  Message list  -->
-            <Border Grid.Column="2" Style="{StaticResource MailSurfaceStyle}" />
+            <Border Grid.Column="2" Grid.ColumnSpan="3" Style="{StaticResource WorkspaceSurfaceStyle}" />
             <Grid Grid.Column="2" Margin="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -568,11 +605,11 @@
                     BorderThickness="0,0,0,1">
                     <StackPanel>
                         <TextBlock
-                            FontSize="24"
+                            FontSize="21"
                             FontWeight="SemiBold"
                             Text="{Binding FolderTitle}"
                             TextTrimming="CharacterEllipsis" />
-                        <DockPanel Margin="0,4,0,0">
+                        <DockPanel Margin="0,6,0,0">
                             <ComboBox
                                 Width="144"
                                 DockPanel.Dock="Right"
@@ -592,12 +629,111 @@
                                 Text="{Binding FolderSubtitle}"
                                 TextTrimming="CharacterEllipsis" />
                         </DockPanel>
+                        <Border
+                            Height="35"
+                            Margin="0,10,0,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource ControlFillColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <DockPanel>
+                                <ui:Button
+                                    DockPanel.Dock="Left"
+                                    Width="32"
+                                    Height="32"
+                                    Margin="2,0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="{loc:Loc Search}"
+                                    Command="{Binding SearchCommand}"
+                                    Style="{StaticResource FlatCommandStyle}"
+                                    ToolTip="{loc:Loc Search}">
+                                    <Path
+                                        Width="13"
+                                        Height="13"
+                                        Data="M 10,10 L 14,14 M 11,7 A 4,4 0 1 1 3,7 A 4,4 0 1 1 11,7"
+                                        Stretch="Uniform"
+                                        Stroke="{DynamicResource TextFillColorSecondaryBrush}"
+                                        StrokeEndLineCap="Round"
+                                        StrokeThickness="1.2" />
+                                </ui:Button>
+                                <ui:Button
+                                    DockPanel.Dock="Right"
+                                    Width="32"
+                                    Height="32"
+                                    Margin="2,0"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="{loc:Loc ClearSearch}"
+                                    Command="{Binding ClearSearchCommand}"
+                                    Style="{StaticResource FlatCommandStyle}"
+                                    ToolTip="{loc:Loc ClearSearch}"
+                                    Visibility="{Binding HasSearchText, Converter={StaticResource BoolToVisibility}}">
+                                    <Path
+                                        Width="11"
+                                        Height="11"
+                                        Data="M 2,2 L 12,12 M 2,12 L 12,2"
+                                        Stretch="Uniform"
+                                        Stroke="{DynamicResource TextFillColorSecondaryBrush}"
+                                        StrokeStartLineCap="Round"
+                                        StrokeEndLineCap="Round"
+                                        StrokeThickness="1.2" />
+                                </ui:Button>
+                                <TextBox
+                                    Padding="4,0"
+                                    VerticalContentAlignment="Center"
+                                    AutomationProperties.Name="{loc:Loc Search}"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FocusVisualStyle="{x:Null}"
+                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                    Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}">
+                                    <TextBox.Template>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <Grid Background="{TemplateBinding Background}">
+                                                <ScrollViewer
+                                                    x:Name="PART_ContentHost"
+                                                    Margin="{TemplateBinding Padding}"
+                                                    Focusable="False"
+                                                    HorizontalScrollBarVisibility="Hidden"
+                                                    VerticalScrollBarVisibility="Disabled" />
+                                                <TextBlock
+                                                    x:Name="Placeholder"
+                                                    Margin="{TemplateBinding Padding}"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    IsHitTestVisible="False"
+                                                    Text="{loc:Loc SearchPlaceholder}"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="Text" Value="">
+                                                    <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </TextBox.Template>
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Command="{Binding SearchCommand}" />
+                                        <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
 
                 <Grid Grid.Row="1">
                     <ListBox
-                        Margin="0,5"
                         Background="Transparent"
                         BorderThickness="0"
                         ItemContainerStyle="{StaticResource MessageItemStyle}"
@@ -667,14 +803,14 @@
                 </Grid>
             </Grid>
 
+            <Border Grid.Column="3" Width="1" Margin="0,1"
+                    Background="{DynamicResource ControlStrokeColorDefaultBrush}" />
             <GridSplitter
                 Grid.Column="3"
                 Style="{StaticResource PaneSplitterStyle}" />
 
             <!--  Reading pane  -->
-            <Border
-                Grid.Column="4"
-                Style="{StaticResource MailSurfaceStyle}">
+            <Border Grid.Column="4" Margin="0,1,1,1">
                 <Grid>
                     <Grid Visibility="{Binding HasSelectedMessage, Converter={StaticResource BoolToVisibility}}">
                         <Grid.RowDefinitions>
@@ -684,38 +820,37 @@
                         </Grid.RowDefinitions>
 
                         <Border
-                            Padding="22,16,16,14"
+                            Padding="27,21,24,17"
                             BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="0,0,0,1">
                             <StackPanel>
-                                <WrapPanel
-                                    Margin="0,0,0,10"
-                                    HorizontalAlignment="Right"
-                                    Orientation="Horizontal">
+                                <WrapPanel Margin="0,0,0,12">
                                     <ui:Button
+                                        AutomationProperties.Name="{loc:Loc Reply}"
                                         Command="{Binding ReplyCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc Reply}">
-                                        <ui:SymbolIcon FontSize="14" Symbol="ArrowReply24" />
+                                        <ui:SymbolIcon FontSize="16" Symbol="ArrowReply24" />
                                     </ui:Button>
                                     <ui:Button
                                         AutomationProperties.Name="{loc:Loc ReplyAll}"
                                         Command="{Binding ReplyAllCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc ReplyAll}">
                                         <ui:SymbolIcon FontSize="14" Symbol="ArrowReplyAll24" />
                                     </ui:Button>
                                     <ui:Button
                                         AutomationProperties.Name="{loc:Loc Forward}"
                                         Command="{Binding ForwardCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc Forward}">
-                                        <ui:SymbolIcon FontSize="14" Symbol="ArrowForward24" />
+                                        <ui:SymbolIcon FontSize="16" Symbol="ArrowForward24" />
                                     </ui:Button>
                                     <ui:Button
+                                        AutomationProperties.Name="{loc:Loc Flag}"
                                         Command="{Binding ToggleFlagCommand}"
                                         CommandParameter="{Binding SelectedMessage}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc Flag}">
                                         <ui:SymbolIcon Symbol="Star24">
                                             <ui:SymbolIcon.Style>
@@ -735,7 +870,7 @@
                                         Command="{Binding ToggleReadCommand}"
                                         CommandParameter="{Binding SelectedMessage}">
                                         <ui:Button.Style>
-                                            <Style TargetType="ui:Button" BasedOn="{StaticResource IconButtonStyle}">
+                                            <Style TargetType="ui:Button" BasedOn="{StaticResource FlatCommandStyle}">
                                                 <Setter Property="AutomationProperties.Name" Value="{loc:Loc MarkUnread}" />
                                                 <Setter Property="ToolTip" Value="{loc:Loc MarkUnread}" />
                                                 <Style.Triggers>
@@ -759,16 +894,17 @@
                                             </ui:SymbolIcon.Style>
                                         </ui:SymbolIcon>
                                     </ui:Button>
+                                    <Border Style="{StaticResource RibbonDividerStyle}" />
                                     <ui:Button
                                         AutomationProperties.Name="{loc:Loc ArchiveMessage}"
                                         Command="{Binding ArchiveMessageCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc ArchiveMessage}">
                                         <ui:SymbolIcon FontSize="14" Symbol="Archive24" />
                                     </ui:Button>
                                     <ui:Button Command="{Binding ToggleJunkCommand}">
                                         <ui:Button.Style>
-                                            <Style TargetType="ui:Button" BasedOn="{StaticResource IconButtonStyle}">
+                                            <Style TargetType="ui:Button" BasedOn="{StaticResource FlatCommandStyle}">
                                                 <Setter Property="AutomationProperties.Name" Value="{loc:Loc MarkJunk}" />
                                                 <Setter Property="ToolTip" Value="{loc:Loc MarkJunk}" />
                                                 <Style.Triggers>
@@ -795,21 +931,22 @@
                                     <ui:Button
                                         AutomationProperties.Name="{loc:Loc MoveMessage}"
                                         Command="{Binding MoveMessageCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc MoveMessage}">
                                         <ui:SymbolIcon FontSize="14" Symbol="FolderArrowRight24" />
                                     </ui:Button>
                                     <ui:Button
                                         AutomationProperties.Name="{loc:Loc ExportMessage}"
                                         Command="{Binding ExportMessageCommand}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc ExportMessage}">
                                         <ui:SymbolIcon FontSize="14" Symbol="Save24" />
                                     </ui:Button>
                                     <ui:Button
+                                        AutomationProperties.Name="{loc:Loc Delete}"
                                         Command="{Binding DeleteMessageCommand}"
                                         CommandParameter="{Binding SelectedMessage}"
-                                        Style="{StaticResource IconButtonStyle}"
+                                        Style="{StaticResource FlatCommandStyle}"
                                         ToolTip="{loc:Loc Delete}">
                                         <ui:SymbolIcon FontSize="14" Symbol="Delete24" />
                                     </ui:Button>
@@ -817,7 +954,7 @@
 
                                 <TextBlock
                                     MaxHeight="90"
-                                    FontSize="23"
+                                    FontSize="25"
                                     FontWeight="SemiBold"
                                     Text="{Binding SelectedMessage.SubjectText}"
                                     TextTrimming="CharacterEllipsis"
@@ -830,7 +967,8 @@
                                         VerticalAlignment="Top"
                                         FontSize="11"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                        Text="{Binding SelectedMessage.FullDateText}" />
+                                        Text="{Binding SelectedMessage.DateText}"
+                                        ToolTip="{Binding SelectedMessage.FullDateText}" />
 
                                     <Border
                                         Width="34"
@@ -866,6 +1004,48 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </DockPanel>
+
+                                <Border
+                                    Margin="0,14,0,0"
+                                    Padding="9,7"
+                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                    CornerRadius="7"
+                                    Visibility="{Binding HasRemoteImages, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel>
+                                        <TextBlock
+                                            Margin="6,0,6,2"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding RemoteImageStatus}"
+                                            TextWrapping="Wrap" />
+                                        <WrapPanel>
+                                            <ui:Button
+                                                Command="{Binding ShowRemoteImagesCommand}"
+                                                Content="{loc:Loc ShowRemoteImages}"
+                                                IsEnabled="{Binding IsLoadingRemoteImages, Converter={StaticResource InverseBool}}">
+                                                <ui:Button.Style>
+                                                    <Style TargetType="ui:Button" BasedOn="{StaticResource FlatCommandStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RemoteImagesLoaded}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ui:Button.Style>
+                                            </ui:Button>
+                                            <ui:Button
+                                                Command="{Binding AlwaysShowRemoteImagesCommand}"
+                                                Content="{loc:Loc AlwaysShowRemoteImages}"
+                                                Style="{StaticResource FlatCommandStyle}"
+                                                Visibility="{Binding CanAlwaysShowRemoteImages, Converter={StaticResource BoolToVisibility}}" />
+                                            <ui:Button
+                                                Command="{Binding BlockRemoteImageSenderCommand}"
+                                                Content="{loc:Loc BlockRemoteImageSender}"
+                                                Style="{StaticResource FlatCommandStyle}"
+                                                Visibility="{Binding RemoteImageSenderTrusted, Converter={StaticResource BoolToVisibility}}" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 
@@ -990,13 +1170,21 @@
                                 </Style.Triggers>
                             </Style>
                         </StackPanel.Style>
-                        <ui:SymbolIcon
+                        <Border
+                            Width="64"
+                            Height="64"
                             HorizontalAlignment="Center"
-                            FontSize="40"
-                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                            Symbol="MailRead24" />
+                            Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="21">
+                            <ui:SymbolIcon
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="30"
+                                Foreground="{DynamicResource AccentFillColorDefaultBrush}"
+                                Symbol="MailRead24" />
+                        </Border>
                         <TextBlock
-                            Margin="0,10,0,0"
+                            Margin="0,14,0,0"
                             FontSize="14"
                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="{loc:Loc SelectMessage}" />
@@ -1025,7 +1213,7 @@
         <!--  First run  -->
         <Grid
             Grid.Row="1"
-            Background="{DynamicResource ApplicationBackgroundBrush}"
+            Background="{Binding Background, ElementName=MailShell}"
             Visibility="{Binding ShowWelcome, Converter={StaticResource BoolToVisibility}}">
             <ui:Card
                 MaxWidth="440"

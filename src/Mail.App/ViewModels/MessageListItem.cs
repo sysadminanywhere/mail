@@ -34,9 +34,20 @@ public sealed partial class MessageListItem : ObservableObject
 
     public MessageSummary Message { get; }
 
-    public MailAccount Account { get; }
+    public MailAccount Account { get; private set; }
 
-    public MailFolder Folder { get; }
+    public MailFolder Folder { get; private set; }
+
+    internal void RefreshFrom(MessageListItem latest)
+    {
+        Account = latest.Account;
+        Folder = latest.Folder;
+        SetRead(!latest.IsUnread);
+        SetFlagged(latest.IsFlagged);
+        OnPropertyChanged(nameof(AccountColor));
+        OnPropertyChanged(nameof(AccountLabel));
+        OnPropertyChanged(nameof(IsJunk));
+    }
 
     public bool IsUnified { get; }
     public bool IsJunk => Folder.Role == FolderRole.Junk;

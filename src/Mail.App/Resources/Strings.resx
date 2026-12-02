@@ -64,7 +64,7 @@
   <data name="ImapHost" xml:space="preserve"><value>IMAP server</value></data>
   <data name="SmtpHost" xml:space="preserve"><value>SMTP server</value></data>
   <data name="Port" xml:space="preserve"><value>Port</value></data>
-  <data name="UseSsl" xml:space="preserve"><value>SSL/TLS</value></data>
+  <data name="UseSsl" xml:space="preserve"><value>Implicit TLS</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="TestConnection" xml:space="preserve"><value>Test connection</value></data>
@@ -189,4 +189,14 @@ Subject: {2}</value></data>
   <data name="FormatUnderline" xml:space="preserve"><value>Underline</value></data>
   <data name="NewMailNotification" xml:space="preserve"><value>New unread mail: {0}</value></data>
   <data name="UnreadInboxCount" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
+  <data name="AlwaysShowRemoteImages" xml:space="preserve"><value>Always show from this sender</value></data>
+  <data name="BlockRemoteImageSender" xml:space="preserve"><value>Block images from this sender</value></data>
+  <data name="RemoteImagesBlocked" xml:space="preserve"><value>External images are blocked.</value></data>
+  <data name="RemoteImagesLoading" xml:space="preserve"><value>Loading external images…</value></data>
+  <data name="RemoteImagesShown" xml:space="preserve"><value>External images loaded.</value></data>
+  <data name="RemoteImagesUnavailable" xml:space="preserve"><value>Some external images could not be loaded.</value></data>
+  <data name="ShowRemoteImages" xml:space="preserve"><value>Show images</value></data>
+  <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Message sent, but a copy could not be saved to Sent.</value></data>
+  <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Save your changes as a draft before closing?</value></data>
+  <data name="UseSslHint" xml:space="preserve"><value>Enable TLS immediately. If unchecked, the server must support STARTTLS.</value></data>
 </root>

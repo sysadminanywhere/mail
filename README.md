@@ -1,86 +1,88 @@
 # Mail
 
-Почтовый клиент на .NET 10 + WPF (WPF-UI) с несколькими ящиками и единой папкой «Все входящие».
+A Windows email client built with .NET 10, WPF, and WPF UI. It supports multiple accounts and a unified **All Inboxes** view.
 
-## Запуск в Visual Studio
+![Mail on Windows showing the account sidebar, a sample inbox, and the reading pane](docs/mail-screenshot.png)
 
-1. Откройте **`Mail.sln`** из папки проекта через *File → Open → Project/Solution*.
-2. На панели запуска выберите **Mail.App** и конфигурацию **Debug**.
-3. Нажмите **F5** (или `Ctrl+F5` без отладчика). Профиль Mail.App запускает сборку проекта из открытого решения.
+## Run in Visual Studio
 
-Требования:
+1. Open **`Mail.sln`** through **File → Open → Project/Solution**.
+2. Select **Mail.App** as the startup project and choose the **Debug** configuration.
+3. Press **F5** to run with the debugger or **Ctrl+F5** to run without it. The Mail.App launch profile runs the project from the open solution.
 
-- Visual Studio 2026 с рабочей нагрузкой **«Разработка классических приложений .NET»** (`.vsconfig` в корне подскажет, чего не хватает).
-- .NET 10 SDK.
-- Компонент **WebView2 Runtime** (Microsoft Edge) — используется для отображения HTML-писем.
+You need Visual Studio 2026 with the **.NET desktop development** workload, the .NET 10 SDK, and Microsoft Edge WebView2 Runtime for displaying HTML messages. The repository's `.vsconfig` lists the required Visual Studio components.
 
-Проверка из консоли:
+To build and run from PowerShell, use these commands.
 
 ```powershell
 dotnet build Mail.sln
 dotnet run --project src/Mail.App
 ```
 
-## Дистрибутив Windows
+## Windows downloads
 
-После push в `main` GitHub Actions собирает переносимый дистрибутив Windows x64. В разделе **Actions → Windows distribution → последний успешный запуск → Artifacts** скачайте `Mail-<версия>-win-x64-<хеш коммита>`. Архив хранится 30 дней.
+Every push to `main` builds a portable Windows x64 distribution and a Windows x64 installer. In GitHub, go to **Actions → Windows distribution → latest successful run → Artifacts**. The portable artifact is named `Mail-<version>-win-x64-<commit-sha>`. Build artifacts are retained for 30 days.
 
-Установщик Windows x64 тоже доступен в **Artifacts**. При отправке тега `v<версия>`, совпадающего с версией приложения, workflow публикует `Mail-<версия>-win-x64-setup.exe` в разделе **Releases**. Установщик добавляет ярлык в меню «Пуск» и устанавливает приложение для текущего пользователя.
+Pushing a tag named `v<version>` that matches the application version publishes `Mail-<version>-win-x64-setup.exe` under **Releases**. The installer installs Mail for the current Windows user and adds a Start menu shortcut.
 
-Распакуйте архив целиком и запустите `Mail.App.exe`. Среда .NET входит в комплект. Для отображения HTML-писем требуется Microsoft Edge WebView2 Runtime.
+To use the portable build, extract the entire archive and run `Mail.App.exe`. The .NET runtime is included. HTML messages require Microsoft Edge WebView2 Runtime.
 
-Номер версии отображается в «Настройках» и задаётся свойством `Version` в `src/Mail.App/Mail.App.csproj`.
+The application version appears in **Settings** and is set by the `Version` property in `src/Mail.App/Mail.App.csproj`.
 
-## Структура решения
+The distribution workflow runs regression checks before packaging and verifies a clean install and an in-place upgrade from 0.1.0 before uploading artifacts. To run the regression checks locally, use `dotnet run --project tests/Mail.SmokeTests -c Release`.
 
-| Проект | Назначение |
+## Solution structure
+
+| Project | Purpose |
 | --- | --- |
-| `src/Mail.App` | WPF-интерфейс, MVVM, локализация RU/EN, тема |
-| `src/Mail.Core` | домен и интерфейсы |
-| `src/Mail.Infrastructure` | SQLite, IMAP, SMTP, DPAPI |
+| `src/Mail.App` | WPF interface, MVVM, English and Russian localization, and themes |
+| `src/Mail.Core` | Domain models and interfaces |
+| `src/Mail.Infrastructure` | SQLite storage, IMAP, SMTP, and Windows DPAPI |
 
-## Данные
+## Local data
 
-- База: `%LocalAppData%\MailApp\mail.db`
-- Пароли приложений: `%LocalAppData%\MailApp\secrets.dat` (DPAPI, текущий пользователь Windows)
-- Настройки: `%LocalAppData%\MailApp\settings.json`
-- Диагностика ошибок: `%LocalAppData%\MailApp\crash.log`
+| Data | Location |
+| --- | --- |
+| Mail database | `%LocalAppData%\MailApp\mail.db` |
+| App passwords, encrypted with Windows DPAPI for the current user | `%LocalAppData%\MailApp\secrets.dat` |
+| Settings | `%LocalAppData%\MailApp\settings.json` |
+| Error log | `%LocalAppData%\MailApp\crash.log` |
 
-Для добавления ящика нужен сервер IMAP/SMTP и **пароль приложения** (обычный пароль провайдеры могут отклонить).
+## Set up an account
 
-## Первый запуск
+1. Open **Settings** and select **Add account**.
+2. Enter your display name, email address, username, and app password. Choose a provider preset or enter the IMAP and SMTP hosts and ports manually. Some providers reject regular account passwords and require an app password.
+3. Select **Test connection**, then **Save** to start the first sync.
 
-1. Откройте **«Настройки»** и нажмите **«Добавить аккаунт»**.
-2. Укажите имя, адрес, логин и пароль приложения. Выберите шаблон провайдера или задайте серверы IMAP/SMTP и порты вручную.
-3. Нажмите **«Проверить подключение»**, затем **«Сохранить»** — начнётся первая синхронизация.
+In **Settings**, you can change the language and theme or edit and remove accounts. The account editor lets you set a plain-text signature for new messages, replies, and forwards. You can edit or remove the signature before sending.
 
-В «Настройках» можно выбрать язык и тему, а также изменить или удалить аккаунт. В редакторе аккаунта можно задать текстовую подпись для новых писем, ответов и пересылок. В открытом письме подпись можно отредактировать или убрать перед отправкой.
+IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the server starts TLS immediately. Clear it to require STARTTLS before authentication.
 
-В редакторе письма раздел «Копия и скрытая копия» открывает дополнительные поля получателей. Несколько адресов можно разделять запятыми или точками с запятой.
+## Compose and send
 
-Панель над текстом письма позволяет выделять текст жирным, курсивом и подчёркиванием, а также создавать маркированные и нумерованные списки. Оформление сохраняется в черновике. Письмо отправляется в HTML и с обычной текстовой версией.
+- Expand **Cc and Bcc** to add more recipients. Separate multiple addresses with commas or semicolons.
+- Use the formatting toolbar for bold, italic, underlined text, and bulleted or numbered lists. Drafts retain formatting. Outgoing email includes HTML and plain-text versions.
+- **Save draft** closes the composer and saves the message on this computer. Closing the composer after editing prompts you to save or discard your changes. Open saved messages with **Local drafts** at the bottom of the account sidebar. Attachments are referenced by their original paths, so keep the files in place until you send the message.
+- Forwarding includes the message text and regular attachments. Mail downloads missing attachment files over IMAP before opening the composer.
+- After SMTP accepts a message, Mail attempts to save an IMAP copy in **Sent**. If the copy fails, the status bar confirms that the message was sent and reports the missing copy.
 
-Кнопка «Сохранить черновик» закрывает редактор и сохраняет письмо на этом компьютере. Черновики можно открыть через кнопку в верхней панели. Вложения остаются на диске по исходным путям, поэтому до отправки сохраняйте эти файлы на месте.
+## Read and organize mail
 
-В области чтения доступны «Ответить всем» и «Переместить в папку». Ответы учитывают адрес `Reply-To` и добавляют заголовки `In-Reply-To` и `References`, если известен идентификатор исходного письма. Перемещение доступно между папками одного аккаунта.
+- The reading pane has **Reply all** and **Move to folder**. Replies respect `Reply-To` and include `In-Reply-To` and `References` when the original message ID is available. You can move messages between folders in the same account.
+- **Archive message** and **Move to junk** use the corresponding account folders. **Not junk** returns a message to **Inbox**. Mail reports when it cannot identify the destination folder.
+- **Save message as EML** downloads the original from IMAP, including its headers, formatting, and attachments.
+- You can open individual attachments, save them one at a time, or save them all to a folder. When saving all attachments, Mail adds a numeric suffix to files with duplicate names.
+- HTML messages retain the sender's formatting, including tables and embedded images. Plain-text messages wrap to the width of the reading pane.
+- External images are blocked by default. **Show images** loads supported images, including SVGs, responsive image sources, and common CSS backgrounds, in the open message. **Always show from this sender** saves permission for the sender's address. **Block images from this sender** revokes that permission.
+- The buttons beside **Accounts** create a top-level folder or rename the selected regular folder on the IMAP server. Click an account header to collapse or expand its folders. Mail remembers that state.
+- Filter the message list by unread, flagged, or attachment status. Search and filters can be used together. Search is case-insensitive and matches the subject, sender, and preview text of locally synced messages.
 
-Действия «Архивировать» и «В спам» используют соответствующие папки аккаунта. Действие «Не спам» возвращает письмо во «Входящие». Если нужная папка не определена, клиент сообщает об этом.
+## Sync and notifications
 
-Действие «Сохранить письмо как EML» скачивает оригинал письма с IMAP-сервера вместе с заголовками, форматированием и вложениями.
+Mail syncs the full message history for all available folders and removes deleted server folders from the local cache after a successful folder listing. For previously configured accounts, older messages that were skipped by earlier versions appear after the next sync. The list shows all matching messages. Message bodies and attachments are downloaded on demand.
 
-HTML-письма сохраняют оформление отправителя, включая таблицы и встроенные изображения. Обычный текст переносится по ширине области чтения. Изображения со сторонних сайтов автоматически не загружаются.
+While Mail is running, Windows can show notifications for new unread messages in the inbox. The taskbar badge shows the total number of unread inbox messages across enabled accounts.
 
-Кнопки рядом с заголовком «Аккаунты» создают папку верхнего уровня и переименовывают выбранную обычную папку. Изменения выполняются на IMAP-сервере.
+## Current limitations
 
-Фильтр над списком писем показывает непрочитанные, отмеченные письма или письма с вложениями. Поиск можно использовать вместе с фильтром. Он ищет в локально синхронизированных письмах по теме, отправителю и фрагменту текста без учёта регистра.
-
-При синхронизации клиент загружает список писем за всю историю для всех доступных папок. У ранее настроенных аккаунтов пропущенные старые письма появятся после следующей синхронизации. Список показывает все подходящие письма, а содержимое и вложения скачиваются по мере обращения.
-
-Пока Mail запущен, Windows показывает уведомления о новых непрочитанных письмах во входящих. На значке Mail в панели задач отображается общее число непрочитанных входящих писем всех включённых аккаунтов.
-
-## Ограничения текущей версии
-
-- Входящие вложения можно открыть, сохранить по одному или выгрузить все в выбранную папку. При массовом сохранении одноимённые файлы получают порядковый номер.
-- Пересылка включает текст письма и обычные вложения. Клиент загружает отсутствующие файлы через IMAP перед открытием редактора.
-- После отправки по SMTP клиент пытается сохранить копию в папку «Отправленные» через IMAP, если удалось определить эту папку.
-- OAuth, группировка писем в цепочки, синхронизация черновиков через IMAP и POP3 пока отсутствуют.
+OAuth, conversation threading, IMAP draft sync, and POP3 are currently unavailable.

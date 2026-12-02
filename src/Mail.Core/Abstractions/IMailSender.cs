@@ -4,7 +4,8 @@ namespace Mail.Core.Abstractions;
 
 public interface IMailSender
 {
-    Task SendAsync(
+    /// <returns>Whether a copy was saved to the Sent folder after SMTP accepted the message.</returns>
+    Task<bool> SendAsync(
         MailAccount account,
         string to,
         string subject,
