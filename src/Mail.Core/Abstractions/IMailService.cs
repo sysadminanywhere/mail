@@ -1,0 +1,80 @@
+using Mail.Core.Domain;
+
+namespace Mail.Core.Abstractions;
+
+public interface IMailService
+{
+    Task<long> CreateFolderAsync(MailAccount account, string name, CancellationToken cancellationToken = default);
+    Task RenameFolderAsync(MailAccount account, MailFolder folder, string name, CancellationToken cancellationToken = default);
+
+    Task<MailConnectionTestResult> TestAccountAsync(
+        MailAccount account,
+        string password,
+        CancellationToken cancellationToken = default);
+
+    Task<int> SyncAccountAsync(
+        MailAccount account,
+        IProgress<SyncProgress>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task SyncFolderAsync(
+        MailAccount account,
+        MailFolder folder,
+        IProgress<SyncProgress>? progress = null,
+        CancellationToken cancellationToken = default);
+
+    Task<MessageBody> FetchBodyAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        CancellationToken cancellationToken = default);
+
+    Task DownloadAttachmentAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        MailAttachment attachment,
+        Stream destination,
+        CancellationToken cancellationToken = default);
+
+    Task DownloadMessageAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        Stream destination,
+        CancellationToken cancellationToken = default);
+
+    Task<MailReplyInfo> GetReplyInfoAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        CancellationToken cancellationToken = default);
+
+    Task MoveMessageAsync(
+        MailAccount account,
+        MailFolder source,
+        MailFolder destination,
+        MessageSummary message,
+        CancellationToken cancellationToken = default);
+
+    Task SetReadAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        bool isRead,
+        CancellationToken cancellationToken = default);
+
+    Task SetFlaggedAsync(
+        MailAccount account,
+        MailFolder folder,
+        MessageSummary message,
+        bool isFlagged,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteMessageAsync(
+        MailAccount account,
+        MailFolder folder,
+        MailFolder? trashFolder,
+        MessageSummary message,
+        CancellationToken cancellationToken = default);
+}

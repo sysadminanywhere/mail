@@ -1,0 +1,7 @@
+{
+  "profiles": {
+    "Mail.App": {
+      "commandName": "Project"
+    }
+  }
+}

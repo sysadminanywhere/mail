@@ -1,0 +1,939 @@
+using System.Globalization;
+using System.Text.Json;
+using Mail.Core;
+using Mail.Core.Abstractions;
+using Mail.Core.Domain;
+using Microsoft.Data.Sqlite;
+
+namespace Mail.Infrastructure.Data;
+
+public sealed class SqliteMailStore : IMailStore
+{
+    private readonly string _connectionString;
+
+    public SqliteMailStore(string? databasePath = null)
+    {
+        var path = databasePath ?? AppPaths.DatabasePath;
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+        }.ToString();
+    }
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        AppPaths.EnsureCreated();
+
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA temp_store = MEMORY;
+
+            CREATE TABLE IF NOT EXISTS Accounts (
+                Id TEXT NOT NULL CONSTRAINT PK_Accounts PRIMARY KEY,
+                DisplayName TEXT NOT NULL DEFAULT '',
+                EmailAddress TEXT NOT NULL DEFAULT '',
+                UserName TEXT NOT NULL DEFAULT '',
+                ImapHost TEXT NOT NULL DEFAULT '',
+                ImapPort INTEGER NOT NULL DEFAULT 993,
+                SmtpHost TEXT NOT NULL DEFAULT '',
+                SmtpPort INTEGER NOT NULL DEFAULT 465,
+                ImapUseSsl INTEGER NOT NULL DEFAULT 1,
+                SmtpUseSsl INTEGER NOT NULL DEFAULT 1,
+                Color TEXT NOT NULL DEFAULT '#0078D4',
+                IsEnabled INTEGER NOT NULL DEFAULT 1,
+                CreatedAt TEXT NOT NULL,
+                Signature TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS Drafts (
+                Id TEXT NOT NULL PRIMARY KEY,
+                AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
+                Content TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS Folders (
+                Id INTEGER NOT NULL CONSTRAINT PK_Folders PRIMARY KEY AUTOINCREMENT,
+                AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
+                FullName TEXT NOT NULL,
+                DisplayName TEXT NOT NULL DEFAULT '',
+                Role INTEGER NOT NULL DEFAULT 0,
+                UidValidity INTEGER NOT NULL DEFAULT 0,
+                UidNext INTEGER NOT NULL DEFAULT 0,
+                UnreadCount INTEGER NOT NULL DEFAULT 0,
+                TotalCount INTEGER NOT NULL DEFAULT 0,
+                LastSyncedAt TEXT NULL,
+                CONSTRAINT UQ_Folders_Account_Name UNIQUE (AccountId, FullName)
+            );
+
+            CREATE TABLE IF NOT EXISTS Messages (
+                Id INTEGER NOT NULL CONSTRAINT PK_Messages PRIMARY KEY AUTOINCREMENT,
+                AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
+                FolderId INTEGER NOT NULL REFERENCES Folders(Id) ON DELETE CASCADE,
+                Uid INTEGER NOT NULL,
+                MessageId TEXT NULL,
+                Subject TEXT NOT NULL DEFAULT '',
+                FromName TEXT NOT NULL DEFAULT '',
+                FromAddress TEXT NOT NULL DEFAULT '',
+                ToAddresses TEXT NOT NULL DEFAULT '',
+                Date TEXT NOT NULL,
+                Preview TEXT NOT NULL DEFAULT '',
+                IsRead INTEGER NOT NULL DEFAULT 0,
+                IsFlagged INTEGER NOT NULL DEFAULT 0,
+                HasAttachments INTEGER NOT NULL DEFAULT 0,
+                Size INTEGER NOT NULL DEFAULT 0,
+                CONSTRAINT UQ_Messages_Folder_Uid UNIQUE (FolderId, Uid)
+            );
+
+            CREATE TABLE IF NOT EXISTS Bodies (
+                MessageId INTEGER NOT NULL CONSTRAINT PK_Bodies PRIMARY KEY
+                    REFERENCES Messages(Id) ON DELETE CASCADE,
+                Html TEXT NULL,
+                Text TEXT NULL,
+                AttachmentsJson TEXT NULL,
+                AttachmentsLoaded INTEGER NOT NULL DEFAULT 0,
+                ReplyInfoJson TEXT NULL,
+                InlineImagesLoaded INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_Messages_Folder_Date ON Messages(FolderId, Date DESC);
+            CREATE INDEX IF NOT EXISTS IX_Messages_Account_Date ON Messages(AccountId, Date DESC);
+            """;
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        // Additive migrations for databases created by earlier versions.
+        await EnsureColumnAsync(connection, "Accounts", "Signature", "TEXT NOT NULL DEFAULT ''", cancellationToken);
+        await EnsureColumnAsync(connection, "Bodies", "AttachmentsJson", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Bodies", "AttachmentsLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(connection, "Bodies", "ReplyInfoJson", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Bodies", "InlineImagesLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await MigrateMessageDatesAsync(connection, cancellationToken);
+    }
+
+    private static async Task MigrateMessageDatesAsync(
+        SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) >= 1)
+        {
+            return;
+        }
+
+        await using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) >= 1)
+        {
+            return;
+        }
+
+        // Store message dates in UTC so the existing text indexes sort by time.
+        connection.CreateFunction<string, string>("message_date_utc",
+            value => ToDb(FromDb(value).ToUniversalTime()), isDeterministic: true);
+        command.CommandText = """
+            UPDATE Messages
+            SET Date = message_date_utc(Date)
+            WHERE substr(Date, -6) <> '+00:00';
+            PRAGMA user_version = 1;
+            """;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task EnsureColumnAsync(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition,
+        CancellationToken cancellationToken)
+    {
+        await using (var info = connection.CreateCommand())
+        {
+            info.CommandText = $"PRAGMA table_info({table});";
+            await using var reader = await info.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        await using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+        await alter.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MailAccount>> GetAccountsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature
+            FROM Accounts
+            ORDER BY CreatedAt;
+            """;
+
+        var result = new List<MailAccount>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result.Add(ReadAccount(reader, 0));
+        }
+
+        return result;
+    }
+
+    public async Task<MailAccount?> GetAccountAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature
+            FROM Accounts
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", accountId.ToString("D"));
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadAccount(reader, 0) : null;
+    }
+
+    public async Task SaveAccountAsync(MailAccount account, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Accounts (
+                Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
+                ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature)
+            VALUES (
+                $id, $displayName, $email, $userName, $imapHost, $imapPort, $smtpHost, $smtpPort,
+                $imapSsl, $smtpSsl, $color, $enabled, $createdAt, $signature)
+            ON CONFLICT(Id) DO UPDATE SET
+                DisplayName = excluded.DisplayName,
+                EmailAddress = excluded.EmailAddress,
+                UserName = excluded.UserName,
+                ImapHost = excluded.ImapHost,
+                ImapPort = excluded.ImapPort,
+                SmtpHost = excluded.SmtpHost,
+                SmtpPort = excluded.SmtpPort,
+                ImapUseSsl = excluded.ImapUseSsl,
+                SmtpUseSsl = excluded.SmtpUseSsl,
+                Color = excluded.Color,
+                IsEnabled = excluded.IsEnabled,
+                Signature = excluded.Signature;
+            """;
+        AddAccountParameters(command, account);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteAccountAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Accounts WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", accountId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MailDraft>> GetDraftsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Content FROM Drafts ORDER BY UpdatedAt DESC;";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var drafts = new List<MailDraft>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (JsonSerializer.Deserialize<MailDraft>(reader.GetString(0)) is { } draft)
+            {
+                drafts.Add(draft);
+            }
+        }
+
+        return drafts;
+    }
+
+    public async Task SaveDraftAsync(MailDraft draft, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Drafts (Id, AccountId, Content, UpdatedAt)
+            VALUES ($id, $accountId, $content, $updatedAt)
+            ON CONFLICT(Id) DO UPDATE SET
+                AccountId = excluded.AccountId, Content = excluded.Content, UpdatedAt = excluded.UpdatedAt;
+            """;
+        command.Parameters.AddWithValue("$id", draft.Id.ToString("D"));
+        command.Parameters.AddWithValue("$accountId", draft.AccountId.ToString("D"));
+        command.Parameters.AddWithValue("$content", JsonSerializer.Serialize(draft));
+        command.Parameters.AddWithValue("$updatedAt", ToDb(draft.UpdatedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteDraftAsync(Guid draftId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Drafts WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", draftId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MailFolder>> GetFoldersAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                   UnreadCount, TotalCount, LastSyncedAt
+            FROM Folders
+            WHERE AccountId = $accountId
+            ORDER BY CASE Role
+                        WHEN 1 THEN 0
+                        WHEN 2 THEN 1
+                        WHEN 3 THEN 2
+                        WHEN 4 THEN 3
+                        WHEN 5 THEN 4
+                        WHEN 6 THEN 5
+                        ELSE 10
+                     END,
+                     DisplayName COLLATE NOCASE;
+            """;
+        command.Parameters.AddWithValue("$accountId", accountId.ToString("D"));
+
+        var result = new List<MailFolder>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result.Add(ReadFolder(reader, 0));
+        }
+
+        return result;
+    }
+
+    public async Task<MailFolder?> GetFolderAsync(long folderId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                   UnreadCount, TotalCount, LastSyncedAt
+            FROM Folders
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", folderId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadFolder(reader, 0) : null;
+    }
+
+    public async Task<MailFolder?> GetFolderByFullNameAsync(
+        Guid accountId,
+        string fullName,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                   UnreadCount, TotalCount, LastSyncedAt
+            FROM Folders
+            WHERE AccountId = $accountId AND FullName = $fullName;
+            """;
+        command.Parameters.AddWithValue("$accountId", accountId.ToString("D"));
+        command.Parameters.AddWithValue("$fullName", fullName);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadFolder(reader, 0) : null;
+    }
+
+    public async Task<MailFolder?> GetFolderByRoleAsync(
+        Guid accountId,
+        FolderRole role,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                   UnreadCount, TotalCount, LastSyncedAt
+            FROM Folders
+            WHERE AccountId = $accountId AND Role = $role
+            ORDER BY Id
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$accountId", accountId.ToString("D"));
+        command.Parameters.AddWithValue("$role", (int)role);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadFolder(reader, 0) : null;
+    }
+
+    public async Task<long> SaveFolderAsync(MailFolder folder, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+
+        if (folder.Id == 0)
+        {
+            command.CommandText = """
+                INSERT INTO Folders (
+                    AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                    UnreadCount, TotalCount, LastSyncedAt)
+                VALUES (
+                    $accountId, $fullName, $displayName, $role, $uidValidity, $uidNext,
+                    $unread, $total, $lastSynced)
+                ON CONFLICT(AccountId, FullName) DO UPDATE SET
+                    DisplayName = excluded.DisplayName,
+                    Role = excluded.Role
+                RETURNING Id;
+                """;
+        }
+        else
+        {
+            command.CommandText = """
+                UPDATE Folders SET
+                    FullName = $fullName,
+                    DisplayName = $displayName,
+                    Role = $role,
+                    UidValidity = $uidValidity,
+                    UidNext = $uidNext,
+                    UnreadCount = $unread,
+                    TotalCount = $total,
+                    LastSyncedAt = $lastSynced
+                WHERE Id = $id
+                RETURNING Id;
+                """;
+            command.Parameters.AddWithValue("$id", folder.Id);
+        }
+
+        command.Parameters.AddWithValue("$accountId", folder.AccountId.ToString("D"));
+        command.Parameters.AddWithValue("$fullName", folder.FullName);
+        command.Parameters.AddWithValue("$displayName", folder.DisplayName);
+        command.Parameters.AddWithValue("$role", (int)folder.Role);
+        command.Parameters.AddWithValue("$uidValidity", (long)folder.UidValidity);
+        command.Parameters.AddWithValue("$uidNext", (long)folder.UidNext);
+        command.Parameters.AddWithValue("$unread", folder.UnreadCount);
+        command.Parameters.AddWithValue("$total", folder.TotalCount);
+        command.Parameters.AddWithValue("$lastSynced", ToDb(folder.LastSyncedAt));
+
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        folder.Id = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        return folder.Id;
+    }
+
+    public async Task RenameFolderTreeAsync(Guid accountId, string oldPath, string newPath, string displayName,
+        char separator, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Folders
+            SET FullName = $newPath || substr(FullName, length($oldPath) + 1),
+                DisplayName = CASE WHEN FullName = $oldPath THEN $displayName ELSE DisplayName END
+            WHERE AccountId = $accountId
+              AND (FullName = $oldPath OR ($hasSeparator = 1 AND instr(FullName, $oldPrefix) = 1));
+            """;
+        command.Parameters.AddWithValue("$accountId", accountId.ToString("D"));
+        command.Parameters.AddWithValue("$oldPath", oldPath);
+        command.Parameters.AddWithValue("$newPath", newPath);
+        command.Parameters.AddWithValue("$displayName", displayName);
+        command.Parameters.AddWithValue("$hasSeparator", separator == '\0' ? 0 : 1);
+        command.Parameters.AddWithValue("$oldPrefix", oldPath + separator);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task UpdateFolderSyncStateAsync(
+        long folderId,
+        uint uidValidity,
+        uint uidNext,
+        DateTimeOffset syncedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Folders
+            SET UidValidity = $uidValidity, UidNext = $uidNext, LastSyncedAt = $syncedAt
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", folderId);
+        command.Parameters.AddWithValue("$uidValidity", (long)uidValidity);
+        command.Parameters.AddWithValue("$uidNext", (long)uidNext);
+        command.Parameters.AddWithValue("$syncedAt", ToDb(syncedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task RefreshFolderCountsAsync(long folderId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE Folders SET
+                TotalCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = $id),
+                UnreadCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = $id AND IsRead = 0)
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", folderId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteMessagesForFolderAsync(long folderId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Messages WHERE FolderId = $id;";
+        command.Parameters.AddWithValue("$id", folderId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<long> UpsertMessageAsync(
+        MessageSummary message,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Messages (
+                AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
+                Date, Preview, IsRead, IsFlagged, HasAttachments, Size)
+            VALUES (
+                $accountId, $folderId, $uid, $messageId, $subject, $fromName, $fromAddress, $to,
+                $date, $preview, $isRead, $isFlagged, $hasAttachments, $size)
+            ON CONFLICT(FolderId, Uid) DO UPDATE SET
+                MessageId = excluded.MessageId,
+                Subject = excluded.Subject,
+                FromName = excluded.FromName,
+                FromAddress = excluded.FromAddress,
+                ToAddresses = excluded.ToAddresses,
+                Date = excluded.Date,
+                Preview = excluded.Preview,
+                IsRead = excluded.IsRead,
+                IsFlagged = excluded.IsFlagged,
+                HasAttachments = excluded.HasAttachments,
+                Size = excluded.Size
+            RETURNING Id;
+            """;
+        command.Parameters.AddWithValue("$accountId", message.AccountId.ToString("D"));
+        command.Parameters.AddWithValue("$folderId", message.FolderId);
+        command.Parameters.AddWithValue("$uid", (long)message.Uid);
+        command.Parameters.AddWithValue("$messageId", (object?)message.MessageId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$subject", message.Subject);
+        command.Parameters.AddWithValue("$fromName", message.FromName);
+        command.Parameters.AddWithValue("$fromAddress", message.FromAddress);
+        command.Parameters.AddWithValue("$to", message.ToAddresses);
+        command.Parameters.AddWithValue("$date", ToDb(message.Date.ToUniversalTime()));
+        command.Parameters.AddWithValue("$preview", message.Preview);
+        command.Parameters.AddWithValue("$isRead", message.IsRead ? 1 : 0);
+        command.Parameters.AddWithValue("$isFlagged", message.IsFlagged ? 1 : 0);
+        command.Parameters.AddWithValue("$hasAttachments", message.HasAttachments ? 1 : 0);
+        command.Parameters.AddWithValue("$size", message.Size);
+
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        message.Id = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        return message.Id;
+    }
+
+    public async Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(
+        long folderId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Uid FROM Messages WHERE FolderId = $folderId;";
+        command.Parameters.AddWithValue("$folderId", folderId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var uids = new List<uint>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            uids.Add((uint)reader.GetInt64(0));
+        }
+
+        return uids;
+    }
+
+    public async Task UpdateMessageFlagsAsync(
+        long folderId, IReadOnlyList<(uint Uid, bool IsRead, bool IsFlagged)> flags,
+        CancellationToken cancellationToken = default)
+    {
+        if (flags.Count == 0)
+        {
+            return;
+        }
+
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE Messages SET IsRead = $isRead, IsFlagged = $isFlagged
+            WHERE FolderId = $folderId AND Uid = $uid AND (IsRead <> $isRead OR IsFlagged <> $isFlagged);
+            """;
+        command.Parameters.AddWithValue("$folderId", folderId);
+        var uid = command.Parameters.Add("$uid", SqliteType.Integer);
+        var isRead = command.Parameters.Add("$isRead", SqliteType.Integer);
+        var isFlagged = command.Parameters.Add("$isFlagged", SqliteType.Integer);
+        foreach (var flag in flags)
+        {
+            uid.Value = (long)flag.Uid;
+            isRead.Value = flag.IsRead ? 1 : 0;
+            isFlagged.Value = flag.IsFlagged ? 1 : 0;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        command.CommandText = """
+            UPDATE Folders SET UnreadCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = $folderId AND IsRead = 0)
+            WHERE Id = $folderId;
+            """;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MessageSummary>> GetMessagesAsync(
+        long folderId,
+        string? search,
+        CancellationToken cancellationToken = default,
+        MessageFilter filter = MessageFilter.All)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size
+            FROM Messages
+            WHERE FolderId = $folderId
+              AND ($unread = 0 OR IsRead = 0)
+              AND ($flagged = 0 OR IsFlagged = 1)
+              AND ($attachments = 0 OR HasAttachments = 1)
+              AND ($search IS NULL OR contains_text(Subject, $search) OR contains_text(FromName, $search)
+                   OR contains_text(FromAddress, $search) OR contains_text(Preview, $search))
+            ORDER BY Date DESC, Id DESC;
+            """;
+        command.Parameters.AddWithValue("$folderId", folderId);
+        AddMessageQueryParameters(connection, command, search, filter);
+
+        var result = new List<MessageSummary>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result.Add(ReadMessage(reader, 0));
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<UnifiedMessage>> GetUnifiedInboxAsync(
+        string? search,
+        CancellationToken cancellationToken = default,
+        MessageFilter filter = MessageFilter.All)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.Id, m.AccountId, m.FolderId, m.Uid, m.MessageId, m.Subject, m.FromName,
+                   m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
+                   m.HasAttachments, m.Size,
+                   a.Id, a.DisplayName, a.EmailAddress, a.UserName, a.ImapHost, a.ImapPort, a.SmtpHost,
+                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature,
+                   f.FullName, f.DisplayName, f.Role, f.UidValidity
+            FROM Messages m
+            JOIN Folders f ON f.Id = m.FolderId
+            JOIN Accounts a ON a.Id = m.AccountId
+            WHERE f.Role = 1
+              AND a.IsEnabled = 1
+              AND ($unread = 0 OR m.IsRead = 0)
+              AND ($flagged = 0 OR m.IsFlagged = 1)
+              AND ($attachments = 0 OR m.HasAttachments = 1)
+              AND ($search IS NULL OR contains_text(m.Subject, $search) OR contains_text(m.FromName, $search)
+                   OR contains_text(m.FromAddress, $search) OR contains_text(m.Preview, $search))
+            ORDER BY m.Date DESC, m.Id DESC;
+            """;
+        AddMessageQueryParameters(connection, command, search, filter);
+
+        var result = new List<UnifiedMessage>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var message = ReadMessage(reader, 0);
+            var account = ReadAccount(reader, 15);
+            var folder = new MailFolder
+            {
+                Id = message.FolderId,
+                AccountId = message.AccountId,
+                FullName = reader.GetString(29),
+                DisplayName = reader.GetString(30),
+                Role = (FolderRole)reader.GetInt32(31),
+                UidValidity = (uint)reader.GetInt64(32),
+            };
+
+            result.Add(new UnifiedMessage { Message = message, Account = account, Folder = folder });
+        }
+
+        return result;
+    }
+
+    public async Task<MessageSummary?> GetMessageAsync(
+        long messageId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size
+            FROM Messages
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", messageId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadMessage(reader, 0) : null;
+    }
+
+    public async Task<MessageBody?> GetBodyAsync(long messageId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson, InlineImagesLoaded
+            FROM Bodies WHERE MessageId = $id;
+            """;
+        command.Parameters.AddWithValue("$id", messageId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        var attachments = new List<MailAttachment>();
+        if (!reader.IsDBNull(3))
+        {
+            try
+            {
+                attachments = JsonSerializer.Deserialize<List<MailAttachment>>(reader.GetString(3)) ?? [];
+            }
+            catch (JsonException)
+            {
+                attachments = [];
+            }
+        }
+
+        return new MessageBody
+        {
+            MessageId = reader.GetInt64(0),
+            Html = reader.IsDBNull(1) ? null : reader.GetString(1),
+            Text = reader.IsDBNull(2) ? null : reader.GetString(2),
+            Attachments = attachments,
+            AttachmentsLoaded = !reader.IsDBNull(4) && reader.GetInt32(4) != 0,
+            ReplyInfo = ReadReplyInfo(reader),
+            InlineImagesLoaded = reader.GetInt32(6) != 0,
+        };
+    }
+
+    private static MailReplyInfo? ReadReplyInfo(SqliteDataReader reader)
+    {
+        try
+        {
+            return reader.IsDBNull(5) ? null : JsonSerializer.Deserialize<MailReplyInfo>(reader.GetString(5));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public async Task SaveBodyAsync(MessageBody body, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Bodies (MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson, InlineImagesLoaded)
+            VALUES ($id, $html, $text, $attachments, $loaded, $replyInfo, $inlineImagesLoaded)
+            ON CONFLICT(MessageId) DO UPDATE SET
+                Html = excluded.Html,
+                Text = excluded.Text,
+                AttachmentsJson = excluded.AttachmentsJson,
+                AttachmentsLoaded = excluded.AttachmentsLoaded,
+                ReplyInfoJson = excluded.ReplyInfoJson,
+                InlineImagesLoaded = excluded.InlineImagesLoaded;
+            """;
+        command.Parameters.AddWithValue("$id", body.MessageId);
+        command.Parameters.AddWithValue("$html", (object?)body.Html ?? DBNull.Value);
+        command.Parameters.AddWithValue("$text", (object?)body.Text ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$attachments",
+            body.Attachments.Count == 0 ? DBNull.Value : JsonSerializer.Serialize(body.Attachments));
+        command.Parameters.AddWithValue("$loaded", body.AttachmentsLoaded ? 1 : 0);
+        command.Parameters.AddWithValue("$replyInfo",
+            body.ReplyInfo is null ? DBNull.Value : JsonSerializer.Serialize(body.ReplyInfo));
+        command.Parameters.AddWithValue("$inlineImagesLoaded", body.InlineImagesLoaded ? 1 : 0);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<int?> SetMessageReadAsync(
+        long messageId,
+        bool isRead,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE Messages SET IsRead = $isRead WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", messageId);
+        command.Parameters.AddWithValue("$isRead", isRead ? 1 : 0);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        command.CommandText = """
+            UPDATE Folders SET UnreadCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = Folders.Id AND IsRead = 0)
+            WHERE Id = (SELECT FolderId FROM Messages WHERE Id = $id)
+            RETURNING UnreadCount;
+            """;
+        var unreadCount = await command.ExecuteScalarAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return unreadCount is long count ? (int)count : null;
+    }
+
+    public async Task SetMessageFlaggedAsync(
+        long messageId,
+        bool isFlagged,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Messages SET IsFlagged = $isFlagged WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", messageId);
+        command.Parameters.AddWithValue("$isFlagged", isFlagged ? 1 : 0);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteMessageAsync(long messageId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Messages WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", messageId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_keys = ON;";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return connection;
+    }
+
+    private static void AddAccountParameters(SqliteCommand command, MailAccount account)
+    {
+        command.Parameters.AddWithValue("$id", account.Id.ToString("D"));
+        command.Parameters.AddWithValue("$displayName", account.DisplayName);
+        command.Parameters.AddWithValue("$email", account.EmailAddress);
+        command.Parameters.AddWithValue("$userName", account.UserName);
+        command.Parameters.AddWithValue("$imapHost", account.ImapHost);
+        command.Parameters.AddWithValue("$imapPort", account.ImapPort);
+        command.Parameters.AddWithValue("$smtpHost", account.SmtpHost);
+        command.Parameters.AddWithValue("$smtpPort", account.SmtpPort);
+        command.Parameters.AddWithValue("$imapSsl", account.ImapUseSsl ? 1 : 0);
+        command.Parameters.AddWithValue("$smtpSsl", account.SmtpUseSsl ? 1 : 0);
+        command.Parameters.AddWithValue("$color", account.Color);
+        command.Parameters.AddWithValue("$enabled", account.IsEnabled ? 1 : 0);
+        command.Parameters.AddWithValue("$createdAt", ToDb(account.CreatedAt));
+        command.Parameters.AddWithValue("$signature", account.Signature);
+    }
+
+    private static MailAccount ReadAccount(SqliteDataReader reader, int offset) => new()
+    {
+        Id = Guid.Parse(reader.GetString(offset)),
+        DisplayName = reader.GetString(offset + 1),
+        EmailAddress = reader.GetString(offset + 2),
+        UserName = reader.GetString(offset + 3),
+        ImapHost = reader.GetString(offset + 4),
+        ImapPort = reader.GetInt32(offset + 5),
+        SmtpHost = reader.GetString(offset + 6),
+        SmtpPort = reader.GetInt32(offset + 7),
+        ImapUseSsl = reader.GetInt32(offset + 8) != 0,
+        SmtpUseSsl = reader.GetInt32(offset + 9) != 0,
+        Color = reader.GetString(offset + 10),
+        IsEnabled = reader.GetInt32(offset + 11) != 0,
+        CreatedAt = FromDb(reader.GetString(offset + 12)),
+        Signature = reader.GetString(offset + 13),
+    };
+
+    private static MailFolder ReadFolder(SqliteDataReader reader, int offset) => new()
+    {
+        Id = reader.GetInt64(offset),
+        AccountId = Guid.Parse(reader.GetString(offset + 1)),
+        FullName = reader.GetString(offset + 2),
+        DisplayName = reader.GetString(offset + 3),
+        Role = (FolderRole)reader.GetInt32(offset + 4),
+        UidValidity = (uint)reader.GetInt64(offset + 5),
+        UidNext = (uint)reader.GetInt64(offset + 6),
+        UnreadCount = reader.GetInt32(offset + 7),
+        TotalCount = reader.GetInt32(offset + 8),
+        LastSyncedAt = reader.IsDBNull(offset + 9) ? null : FromDb(reader.GetString(offset + 9)),
+    };
+
+    private static MessageSummary ReadMessage(SqliteDataReader reader, int offset) => new()
+    {
+        Id = reader.GetInt64(offset),
+        AccountId = Guid.Parse(reader.GetString(offset + 1)),
+        FolderId = reader.GetInt64(offset + 2),
+        Uid = (uint)reader.GetInt64(offset + 3),
+        MessageId = reader.IsDBNull(offset + 4) ? null : reader.GetString(offset + 4),
+        Subject = reader.GetString(offset + 5),
+        FromName = reader.GetString(offset + 6),
+        FromAddress = reader.GetString(offset + 7),
+        ToAddresses = reader.GetString(offset + 8),
+        Date = FromDb(reader.GetString(offset + 9)),
+        Preview = reader.GetString(offset + 10),
+        IsRead = reader.GetInt32(offset + 11) != 0,
+        IsFlagged = reader.GetInt32(offset + 12) != 0,
+        HasAttachments = reader.GetInt32(offset + 13) != 0,
+        Size = reader.GetInt64(offset + 14),
+    };
+
+    private static void AddMessageQueryParameters(
+        SqliteConnection connection, SqliteCommand command, string? search, MessageFilter filter)
+    {
+        connection.CreateFunction<string?, string?, bool>("contains_text",
+            (value, query) => query is not null && value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true,
+            isDeterministic: true);
+        command.Parameters.AddWithValue("$search", string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+        command.Parameters.AddWithValue("$unread", filter == MessageFilter.Unread);
+        command.Parameters.AddWithValue("$flagged", filter == MessageFilter.Flagged);
+        command.Parameters.AddWithValue("$attachments", filter == MessageFilter.HasAttachments);
+    }
+
+    private static string ToDb(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
+
+    private static object ToDb(DateTimeOffset? value) =>
+        value is null ? DBNull.Value : value.Value.ToString("O", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset FromDb(string value) =>
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+}

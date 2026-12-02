@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Mail.App",
+    "Projects": [
+      {
+        "Path": "src\\Mail.App\\Mail.App.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

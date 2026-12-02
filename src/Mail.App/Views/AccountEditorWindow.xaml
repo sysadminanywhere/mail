@@ -1,0 +1,219 @@
+<ui:FluentWindow
+    x:Class="Mail.App.Views.AccountEditorWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="clr-namespace:Mail.App.Localization"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="{loc:Loc AccountSettings}"
+    Width="600"
+    Height="740"
+    MinWidth="520"
+    MinHeight="480"
+    UseLayoutRounding="True"
+    ExtendsContentIntoTitleBar="True"
+    ResizeMode="CanResize"
+    WindowBackdropType="Mica"
+    WindowCornerPreference="Round"
+    WindowStartupLocation="CenterOwner">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Icon="{ui:SymbolIcon Settings24}" Title="{Binding Title}" />
+
+        <Border Grid.Row="1" Margin="20,8,20,12" Style="{StaticResource MailSurfaceStyle}" />
+        <ScrollViewer Grid.Row="1" Margin="21,9,21,13" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18,16,18,18">
+                <ui:InfoBar
+                    Margin="0,0,0,14"
+                    IsClosable="False"
+                    IsOpen="{Binding HasStatus, Mode=OneWay}"
+                    Message="{Binding StatusMessage}"
+                    Severity="{Binding StatusSeverity}" />
+
+                <TextBlock
+                    Margin="0,0,0,4"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc Provider}" />
+
+                <ComboBox
+                    Margin="0,6,0,0"
+                    AutomationProperties.Name="{loc:Loc Provider}"
+                    DisplayMemberPath="Name"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}"
+                    ItemsSource="{Binding Providers}"
+                    SelectedItem="{Binding SelectedProvider, Mode=TwoWay}" />
+
+                <TextBlock
+                    Margin="0,6,0,0"
+                    FontSize="11"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                    Text="{loc:Loc ProviderHint}"
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,18,0,4"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc Credentials}" />
+
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBox
+                        Grid.Column="0"
+                        PlaceholderText="{loc:Loc DisplayName}"
+                        Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:TextBox
+                        Grid.Column="2"
+                        PlaceholderText="{loc:Loc EmailAddress}"
+                        Text="{Binding EmailAddress, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+
+                <ui:TextBox
+                    Margin="0,10,0,0"
+                    PlaceholderText="{loc:Loc UserName}"
+                    Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}" />
+
+                <ui:PasswordBox
+                    Margin="0,10,0,0"
+                    Password="{Binding Password, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    PlaceholderText="{Binding PasswordHint}"
+                    RevealButtonEnabled="True" />
+
+                <TextBlock
+                    Margin="0,6,0,0"
+                    FontSize="11"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                    Text="{loc:Loc AppPasswordHint}"
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,18,0,4"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc IncomingMail}" />
+
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="92" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBox
+                        Grid.Column="0"
+                        PlaceholderText="{loc:Loc ImapHost}"
+                        Text="{Binding ImapHost, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:TextBox
+                        Grid.Column="2"
+                        PlaceholderText="{loc:Loc Port}"
+                        Text="{Binding ImapPort, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+
+                <CheckBox
+                    Margin="0,10,0,0"
+                    Content="{loc:Loc UseSsl}"
+                    IsChecked="{Binding ImapUseSsl}" />
+
+                <TextBlock
+                    Margin="0,18,0,4"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc OutgoingMail}" />
+
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="92" />
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBox
+                        Grid.Column="0"
+                        PlaceholderText="{loc:Loc SmtpHost}"
+                        Text="{Binding SmtpHost, UpdateSourceTrigger=PropertyChanged}" />
+                    <ui:TextBox
+                        Grid.Column="2"
+                        PlaceholderText="{loc:Loc Port}"
+                        Text="{Binding SmtpPort, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+
+                <CheckBox
+                    Margin="0,10,0,0"
+                    Content="{loc:Loc UseSsl}"
+                    IsChecked="{Binding SmtpUseSsl}" />
+
+                <TextBlock
+                    Margin="0,18,0,4"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc AccountColor}" />
+
+                <ComboBox
+                    Margin="0,6,0,0"
+                    AutomationProperties.Name="{loc:Loc AccountColor}"
+                    ItemsSource="{Binding ColorOptions}"
+                    SelectedItem="{Binding Color, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse
+                                    Width="12"
+                                    Height="12"
+                                    VerticalAlignment="Center"
+                                    Fill="{Binding Converter={StaticResource StringToBrush}}" />
+                                <TextBlock
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Text="{Binding}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock
+                    Margin="0,18,0,6"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Text="{loc:Loc Signature}" />
+                <ui:TextBox
+                    MinHeight="90"
+                    AcceptsReturn="True"
+                    AutomationProperties.Name="{loc:Loc Signature}"
+                    PlaceholderText="{loc:Loc SignatureHint}"
+                    Text="{Binding Signature, UpdateSourceTrigger=PropertyChanged}"
+                    TextWrapping="Wrap"
+                    VerticalScrollBarVisibility="Auto" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border
+            Grid.Row="2"
+            Padding="24,12"
+            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid>
+                <ui:Button
+                    HorizontalAlignment="Left"
+                    Command="{Binding TestConnectionCommand}"
+                    Content="{loc:Loc TestConnection}" />
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                    <ui:Button
+                        Margin="0,0,8,0"
+                        Command="{Binding CancelCommand}"
+                        Content="{loc:Loc Cancel}" />
+                    <ui:Button
+                        Appearance="Primary"
+                        Command="{Binding SaveCommand}"
+                        Content="{loc:Loc Save}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

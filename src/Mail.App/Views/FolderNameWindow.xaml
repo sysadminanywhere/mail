@@ -1,0 +1,35 @@
+<ui:FluentWindow
+    x:Class="Mail.App.Views.FolderNameWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:loc="clr-namespace:Mail.App.Localization"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Width="440"
+    SizeToContent="Height"
+    ResizeMode="NoResize"
+    ExtendsContentIntoTitleBar="True"
+    WindowCornerPreference="Round"
+    WindowStartupLocation="CenterOwner">
+    <StackPanel>
+        <ui:TitleBar Title="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" />
+        <Border Margin="16,8,16,16" Padding="16" Style="{StaticResource MailSurfaceStyle}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,8" Text="{loc:Loc FolderName}" />
+                <ui:TextBox
+                    x:Name="FolderNameInput"
+                    AutomationProperties.Name="{loc:Loc FolderName}"
+                    MaxLength="255"
+                    TextChanged="OnNameChanged" />
+                <StackPanel Margin="0,16,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
+                    <ui:Button Margin="0,0,8,0" IsCancel="True" Content="{loc:Loc Cancel}" />
+                    <ui:Button
+                        x:Name="AcceptButton"
+                        Appearance="Primary"
+                        Click="OnAccept"
+                        IsDefault="True"
+                        IsEnabled="False" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</ui:FluentWindow>

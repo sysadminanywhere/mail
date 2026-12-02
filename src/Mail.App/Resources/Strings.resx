@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="AppTitle" xml:space="preserve"><value>Mail</value></data>
+  <data name="UnifiedInbox" xml:space="preserve"><value>All Inboxes</value></data>
+  <data name="Inbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="Sent" xml:space="preserve"><value>Sent</value></data>
+  <data name="Drafts" xml:space="preserve"><value>Drafts</value></data>
+  <data name="Trash" xml:space="preserve"><value>Trash</value></data>
+  <data name="Archive" xml:space="preserve"><value>Archive</value></data>
+  <data name="Junk" xml:space="preserve"><value>Junk</value></data>
+  <data name="OtherFolder" xml:space="preserve"><value>Folder</value></data>
+  <data name="Accounts" xml:space="preserve"><value>Accounts</value></data>
+  <data name="AddAccount" xml:space="preserve"><value>Add account</value></data>
+  <data name="EditAccount" xml:space="preserve"><value>Edit account</value></data>
+  <data name="DeleteAccount" xml:space="preserve"><value>Delete account</value></data>
+  <data name="DeleteAccountConfirm" xml:space="preserve"><value>Delete this account and all cached mail?</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Syncing" xml:space="preserve"><value>Syncing…</value></data>
+  <data name="SyncDone" xml:space="preserve"><value>Up to date</value></data>
+  <data name="SyncFailed" xml:space="preserve"><value>Sync failed</value></data>
+  <data name="NoMessages" xml:space="preserve"><value>No messages</value></data>
+  <data name="NoMessagesHint" xml:space="preserve"><value>This folder is empty.</value></data>
+  <data name="NoMatchingMessages" xml:space="preserve"><value>No matching messages</value></data>
+  <data name="NoMatchingMessagesHint" xml:space="preserve"><value>Change the filter or search terms.</value></data>
+  <data name="FilterMessages" xml:space="preserve"><value>Filter messages</value></data>
+  <data name="AllMessages" xml:space="preserve"><value>All messages</value></data>
+  <data name="FlaggedMessages" xml:space="preserve"><value>Flagged</value></data>
+  <data name="WithAttachments" xml:space="preserve"><value>With attachments</value></data>
+  <data name="NoResults" xml:space="preserve"><value>Nothing found</value></data>
+  <data name="SelectMessage" xml:space="preserve"><value>Select a message to read</value></data>
+  <data name="NoAccountsTitle" xml:space="preserve"><value>Welcome to Mail</value></data>
+  <data name="NoAccountsText" xml:space="preserve"><value>Add a mail account to start reading and sending mail.</value></data>
+  <data name="AddFirstAccount" xml:space="preserve"><value>Add an account</value></data>
+  <data name="SearchPlaceholder" xml:space="preserve"><value>Search mail</value></data>
+  <data name="Search" xml:space="preserve"><value>Search</value></data>
+  <data name="ClearSearch" xml:space="preserve"><value>Clear</value></data>
+  <data name="NoSubject" xml:space="preserve"><value>(no subject)</value></data>
+  <data name="UnknownSender" xml:space="preserve"><value>Unknown sender</value></data>
+  <data name="LoadingMessage" xml:space="preserve"><value>Loading message…</value></data>
+  <data name="MessageLoadError" xml:space="preserve"><value>Could not load the message.</value></data>
+  <data name="WebViewUnavailable" xml:space="preserve"><value>WebView2 (Microsoft Edge) is required to display the message.</value></data>
+  <data name="MessageDisplayError" xml:space="preserve"><value>The message could not be displayed.</value></data>
+
+  <data name="DisplayName" xml:space="preserve"><value>Display name</value></data>
+  <data name="EmailAddress" xml:space="preserve"><value>Email address</value></data>
+  <data name="UserName" xml:space="preserve"><value>Username</value></data>
+  <data name="Password" xml:space="preserve"><value>Password</value></data>
+  <data name="PasswordHint" xml:space="preserve"><value>App password</value></data>
+  <data name="PasswordKeepHint" xml:space="preserve"><value>Leave empty to keep the current password</value></data>
+  <data name="AccountPasswordRequired" xml:space="preserve"><value>Enter an app password</value></data>
+  <data name="ImapHost" xml:space="preserve"><value>IMAP server</value></data>
+  <data name="SmtpHost" xml:space="preserve"><value>SMTP server</value></data>
+  <data name="Port" xml:space="preserve"><value>Port</value></data>
+  <data name="UseSsl" xml:space="preserve"><value>SSL/TLS</value></data>
+  <data name="Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="TestConnection" xml:space="preserve"><value>Test connection</value></data>
+  <data name="Testing" xml:space="preserve"><value>Testing…</value></data>
+  <data name="ConnectionOk" xml:space="preserve"><value>Connection successful</value></data>
+  <data name="ConnectionFailed" xml:space="preserve"><value>Connection failed</value></data>
+  <data name="RequiredFields" xml:space="preserve"><value>Fill in all required fields</value></data>
+  <data name="InvalidEmail" xml:space="preserve"><value>Enter a valid email address</value></data>
+  <data name="AccountColor" xml:space="preserve"><value>Color</value></data>
+  <data name="AddAccountTitle" xml:space="preserve"><value>New mail account</value></data>
+  <data name="EditAccountTitle" xml:space="preserve"><value>Mail account settings</value></data>
+  <data name="AccountSettings" xml:space="preserve"><value>Account settings</value></data>
+  <data name="IncomingMail" xml:space="preserve"><value>Incoming mail (IMAP)</value></data>
+  <data name="OutgoingMail" xml:space="preserve"><value>Outgoing mail (SMTP)</value></data>
+  <data name="Credentials" xml:space="preserve"><value>Credentials</value></data>
+
+  <data name="MarkRead" xml:space="preserve"><value>Mark as read</value></data>
+  <data name="MarkUnread" xml:space="preserve"><value>Mark as unread</value></data>
+  <data name="ReadStateUpdateError" xml:space="preserve"><value>Could not synchronize the message read status.</value></data>
+  <data name="Flag" xml:space="preserve"><value>Flag</value></data>
+  <data name="Unflag" xml:space="preserve"><value>Remove flag</value></data>
+  <data name="Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Confirm" xml:space="preserve"><value>Confirm</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Theme" xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="AppVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="OpenSettings" xml:space="preserve"><value>Open settings</value></data>
+  <data name="ThemeSystem" xml:space="preserve"><value>Follow Windows</value></data>
+  <data name="ThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Signature" xml:space="preserve"><value>Email signature</value></data>
+  <data name="SignatureHint" xml:space="preserve"><value>Added to new messages, replies, and forwards from this account</value></data>
+  <data name="Dark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Light" xml:space="preserve"><value>Light</value></data>
+  <data name="System" xml:space="preserve"><value>System</value></data>
+  <data name="Today" xml:space="preserve"><value>Today</value></data>
+  <data name="Yesterday" xml:space="preserve"><value>Yesterday</value></data>
+  <data name="Messages" xml:space="preserve"><value>messages</value></data>
+  <data name="Unread" xml:space="preserve"><value>Unread</value></data>
+  <data name="Account" xml:space="preserve"><value>Account</value></data>
+  <data name="From" xml:space="preserve"><value>From</value></data>
+  <data name="To" xml:space="preserve"><value>To</value></data>
+  <data name="Cc" xml:space="preserve"><value>Cc</value></data>
+  <data name="Bcc" xml:space="preserve"><value>Bcc</value></data>
+  <data name="CopyRecipients" xml:space="preserve"><value>Cc and Bcc</value></data>
+  <data name="Subject" xml:space="preserve"><value>Subject</value></data>
+  <data name="Date" xml:space="preserve"><value>Date</value></data>
+  <data name="Body" xml:space="preserve"><value>Message</value></data>
+  <data name="Reply" xml:space="preserve"><value>Reply</value></data>
+  <data name="ReplyAll" xml:space="preserve"><value>Reply all</value></data>
+  <data name="ReplyAllLoadError" xml:space="preserve"><value>Could not load the original recipients. Check your connection and try again.</value></data>
+  <data name="MoveMessage" xml:space="preserve"><value>Move to folder</value></data>
+  <data name="ExportMessage" xml:space="preserve"><value>Save message as EML</value></data>
+  <data name="EmlFileFilter" xml:space="preserve"><value>EML message (*.eml)|*.eml</value></data>
+  <data name="ExportingMessage" xml:space="preserve"><value>Downloading the original message…</value></data>
+  <data name="MessageExported" xml:space="preserve"><value>Message saved to {0}</value></data>
+  <data name="ArchiveMessage" xml:space="preserve"><value>Archive message</value></data>
+  <data name="MarkJunk" xml:space="preserve"><value>Move to junk</value></data>
+  <data name="NotJunk" xml:space="preserve"><value>Not junk</value></data>
+  <data name="NoArchiveFolder" xml:space="preserve"><value>No archive folder was found for this account.</value></data>
+  <data name="NoJunkFolder" xml:space="preserve"><value>No junk folder was found for this account.</value></data>
+  <data name="NoInboxFolder" xml:space="preserve"><value>No inbox was found for this account.</value></data>
+  <data name="Move" xml:space="preserve"><value>Move</value></data>
+  <data name="Select" xml:space="preserve"><value>Select</value></data>
+  <data name="NewFolder" xml:space="preserve"><value>New folder</value></data>
+  <data name="FolderName" xml:space="preserve"><value>Folder name</value></data>
+  <data name="CreateFolder" xml:space="preserve"><value>Create folder</value></data>
+  <data name="RenameFolder" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="SelectRegularFolder" xml:space="preserve"><value>Select a regular folder to rename it.</value></data>
+  <data name="FolderCreated" xml:space="preserve"><value>Folder “{0}” created.</value></data>
+  <data name="FolderRenamed" xml:space="preserve"><value>Folder renamed to “{0}”.</value></data>
+  <data name="NoMoveFolders" xml:space="preserve"><value>No other folder is available for this account.</value></data>
+  <data name="MessageMoved" xml:space="preserve"><value>Message moved to {0}.</value></data>
+  <data name="MessageMovedSyncPending" xml:space="preserve"><value>Message moved to {0}. Refresh the folder if it is out of date.</value></data>
+  <data name="LocalDrafts" xml:space="preserve"><value>Local drafts</value></data>
+  <data name="NoLocalDrafts" xml:space="preserve"><value>There are no local drafts.</value></data>
+  <data name="OpenDraft" xml:space="preserve"><value>Open draft</value></data>
+  <data name="SaveDraft" xml:space="preserve"><value>Save draft</value></data>
+  <data name="DeleteDraft" xml:space="preserve"><value>Delete draft</value></data>
+  <data name="DeleteDraftConfirm" xml:space="preserve"><value>Delete this local draft?</value></data>
+  <data name="Forward" xml:space="preserve"><value>Forward</value></data>
+  <data name="ForwardHeader" xml:space="preserve"><value>Forwarded message
+From: {0}
+Date: {1}
+Subject: {2}</value></data>
+  <data name="ForwardAttachmentUnavailable" xml:space="preserve"><value>Cannot forward the message because the attachment “{0}” is unavailable.</value></data>
+  <data name="NewMessage" xml:space="preserve"><value>New message</value></data>
+  <data name="ComposeTitle" xml:space="preserve"><value>New message</value></data>
+  <data name="Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Sending" xml:space="preserve"><value>Sending…</value></data>
+  <data name="MessageSent" xml:space="preserve"><value>Message sent</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>Could not send the message</value></data>
+  <data name="NoRecipients" xml:space="preserve"><value>Add at least one recipient</value></data>
+  <data name="SelectAccount" xml:space="preserve"><value>Send from</value></data>
+  <data name="QuoteHeader" xml:space="preserve"><value>{0} wrote:</value></data>
+  <data name="ErrorTitle" xml:space="preserve"><value>Error</value></data>
+  <data name="DeleteMessageConfirm" xml:space="preserve"><value>Delete this message?</value></data>
+  <data name="Attachments" xml:space="preserve"><value>Attachments</value></data>
+  <data name="Attach" xml:space="preserve"><value>Attach file</value></data>
+  <data name="OpenAttachment" xml:space="preserve"><value>Open</value></data>
+  <data name="SaveAttachment" xml:space="preserve"><value>Save as…</value></data>
+  <data name="RemoveAttachment" xml:space="preserve"><value>Remove</value></data>
+  <data name="DownloadingAttachment" xml:space="preserve"><value>Downloading attachment…</value></data>
+  <data name="AttachmentDownloaded" xml:space="preserve"><value>Attachment downloaded.</value></data>
+  <data name="AttachmentSaved" xml:space="preserve"><value>Saved</value></data>
+  <data name="SaveAllAttachments" xml:space="preserve"><value>Save all attachments</value></data>
+  <data name="AllAttachmentsSaved" xml:space="preserve"><value>Attachments saved ({0}). Folder: {1}</value></data>
+  <data name="SomeAttachmentsSaveFailed" xml:space="preserve"><value>Saved {0} of {1} attachments. Could not save “{2}”.</value></data>
+  <data name="Provider" xml:space="preserve"><value>Provider</value></data>
+  <data name="ProviderHint" xml:space="preserve"><value>Changing the provider clears the form and fills in that provider’s server defaults. Choose Custom to enter servers manually.</value></data>
+  <data name="ProviderCustom" xml:space="preserve"><value>Custom</value></data>
+  <data name="ProviderOutlook" xml:space="preserve"><value>Outlook / Microsoft 365</value></data>
+  <data name="ProviderYandex" xml:space="preserve"><value>Yandex Mail</value></data>
+  <data name="AppPasswordHint" xml:space="preserve"><value>Gmail, Yandex and Mail.ru require an app password. Microsoft 365 may also need one when two-factor authentication is on.</value></data>
+  <data name="FormatBold" xml:space="preserve"><value>Bold</value></data>
+  <data name="FormatBullets" xml:space="preserve"><value>Bulleted list</value></data>
+  <data name="FormatItalic" xml:space="preserve"><value>Italic</value></data>
+  <data name="FormatNumbering" xml:space="preserve"><value>Numbered list</value></data>
+  <data name="FormatUnderline" xml:space="preserve"><value>Underline</value></data>
+  <data name="NewMailNotification" xml:space="preserve"><value>New unread mail: {0}</value></data>
+  <data name="UnreadInboxCount" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
+</root>

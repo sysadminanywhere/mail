@@ -1,0 +1,47 @@
+name: Windows distribution
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    name: Publish Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish portable distribution
+        run: dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/mail-win-x64
+
+      - name: Include license
+        run: Copy-Item -LiteralPath LICENSE -Destination artifacts/mail-win-x64/
+
+      - name: Read distribution version
+        id: version
+        run: |
+          $productVersion = (Get-Item -LiteralPath artifacts/mail-win-x64/Mail.App.exe).VersionInfo.ProductVersion
+          if ([string]::IsNullOrWhiteSpace($productVersion)) { throw 'Mail.App.exe is missing its product version.' }
+          "value=$($productVersion.Split('+', 2)[0])" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mail-${{ steps.version.outputs.value }}-win-x64-${{ github.sha }}
+          path: artifacts/mail-win-x64/
+          if-no-files-found: error
+          retention-days: 30
