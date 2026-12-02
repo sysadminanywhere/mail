@@ -41,6 +41,7 @@ internal static class Program
         };
         summary.Id = store.UpsertMessageAsync(summary).GetAwaiter().GetResult();
         store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, Text = "Reading this message" }).GetAwaiter().GetResult();
+        CheckBodySearch(store, account, folder).GetAwaiter().GetResult();
         var sync = DispatchProxy.Create<IMailService, PartialSync>();
         using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
         var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -86,6 +87,35 @@ internal static class Program
         CheckStartTls(store).GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
+    }
+
+    private static async Task CheckBodySearch(SqliteMailStore store, MailAccount account, MailFolder inbox)
+    {
+        var plain = await store.GetMessagesAsync(inbox.Id, "READING THIS");
+        Check(plain.Count == 1 && plain[0].Subject == "First message");
+
+        var html = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 2, Subject = "Newsletter", IsRead = true,
+        };
+        html.Id = await store.UpsertMessageAsync(html);
+        try
+        {
+            await store.SaveBodyAsync(new MessageBody
+            {
+                MessageId = html.Id,
+                Html = "<p class='internal-token'>Coverage &amp; <strong>проверка</strong>.</p>",
+            });
+            Check((await store.GetUnifiedInboxAsync("COVERAGE & ПРОВЕРКА")).Single().Message.Id == html.Id);
+            Check((await store.GetMessagesAsync(inbox.Id, "internal-token")).Count == 0);
+            Check((await store.GetUnifiedInboxAsync("проверка", filter: MessageFilter.Unread)).Count == 0);
+        }
+        finally
+        {
+            await store.DeleteMessageAsync(html.Id);
+        }
+
+        Console.WriteLine("Case-insensitive search includes cached plain text and visible text in HTML-only messages.");
     }
 
     private static async Task CheckInstallerData(string operation, string directory)

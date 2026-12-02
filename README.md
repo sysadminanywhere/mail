@@ -75,7 +75,7 @@ IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the se
 - HTML messages retain the sender's formatting, including tables and embedded images. Plain-text messages wrap to the width of the reading pane.
 - External images are blocked by default. **Show images** loads supported images, including SVGs, responsive image sources, and common CSS backgrounds, in the open message. **Always show from this sender** saves permission for the sender's address. **Block images from this sender** revokes that permission.
 - The buttons beside **Accounts** create a top-level folder or rename the selected regular folder on the IMAP server. Click an account header to collapse or expand its folders. Mail remembers that state.
-- Filter the message list by unread, flagged, or attachment status. Search and filters can be used together. Search is case-insensitive and matches the subject, sender, and preview text of locally synced messages.
+- Filter the message list by unread, flagged, or attachment status. Search and filters can be used together. Case-insensitive search matches subjects, senders, and previews of locally synced messages. It also searches the full text of messages whose bodies have already been downloaded, including HTML-only messages.
 
 ## Sync and notifications
 

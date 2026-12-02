@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Mail.Core;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Microsoft.Data.Sqlite;
+using MimeKit.Text;
 
 namespace Mail.Infrastructure.Data;
 
@@ -658,13 +660,17 @@ public sealed class SqliteMailStore : IMailStore
         command.CommandText = """
             SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
                    Date, Preview, IsRead, IsFlagged, HasAttachments, Size
-            FROM Messages
-            WHERE FolderId = $folderId
+            FROM Messages m
+            WHERE m.FolderId = $folderId
               AND ($unread = 0 OR IsRead = 0)
               AND ($flagged = 0 OR IsFlagged = 1)
               AND ($attachments = 0 OR HasAttachments = 1)
               AND ($search IS NULL OR contains_text(Subject, $search) OR contains_text(FromName, $search)
-                   OR contains_text(FromAddress, $search) OR contains_text(Preview, $search))
+                   OR contains_text(FromAddress, $search) OR contains_text(Preview, $search)
+                   OR EXISTS (
+                       SELECT 1 FROM Bodies b
+                       WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
+                   ))
             ORDER BY Date DESC, Id DESC;
             """;
         command.Parameters.AddWithValue("$folderId", folderId);
@@ -704,7 +710,11 @@ public sealed class SqliteMailStore : IMailStore
               AND ($flagged = 0 OR m.IsFlagged = 1)
               AND ($attachments = 0 OR m.HasAttachments = 1)
               AND ($search IS NULL OR contains_text(m.Subject, $search) OR contains_text(m.FromName, $search)
-                   OR contains_text(m.FromAddress, $search) OR contains_text(m.Preview, $search))
+                   OR contains_text(m.FromAddress, $search) OR contains_text(m.Preview, $search)
+                   OR EXISTS (
+                       SELECT 1 FROM Bodies b
+                       WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
+                   ))
             ORDER BY m.Date DESC, m.Id DESC;
             """;
         AddMessageQueryParameters(connection, command, search, filter);
@@ -963,10 +973,57 @@ public sealed class SqliteMailStore : IMailStore
         connection.CreateFunction<string?, string?, bool>("contains_text",
             (value, query) => query is not null && value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true,
             isDeterministic: true);
+        connection.CreateFunction<string?, string?, string, bool>(
+            "contains_body_text", ContainsBodyText, isDeterministic: true);
         command.Parameters.AddWithValue("$search", string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
         command.Parameters.AddWithValue("$unread", filter == MessageFilter.Unread);
         command.Parameters.AddWithValue("$flagged", filter == MessageFilter.Flagged);
         command.Parameters.AddWithValue("$attachments", filter == MessageFilter.HasAttachments);
+    }
+
+    private static bool ContainsBodyText(string? text, string? html, string search)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            return text.Contains(search, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.IsNullOrWhiteSpace(html))
+        {
+            return false;
+        }
+
+        using var reader = new StringReader(html);
+        var tokenizer = new HtmlTokenizer(reader) { DecodeCharacterReferences = true };
+        var visible = new StringBuilder();
+        HtmlTagId? hidden = null;
+        while (tokenizer.ReadNextToken(out var token))
+        {
+            if (token is HtmlTagToken tag)
+            {
+                if (hidden is not null)
+                {
+                    if (tag.IsEndTag && tag.Id == hidden)
+                    {
+                        hidden = null;
+                    }
+                }
+                else if (!tag.IsEndTag && tag.Id is HtmlTagId.Script or HtmlTagId.Style or HtmlTagId.Head)
+                {
+                    hidden = tag.Id;
+                }
+                else if (tag.Name.ToLowerInvariant() is "br" or "p" or "div" or "li" or "td" or "tr")
+                {
+                    visible.Append(' ');
+                }
+            }
+            else if (hidden is null && token is HtmlDataToken data)
+            {
+                visible.Append(data.Data);
+            }
+        }
+
+        return visible.ToString().Contains(search, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ToDb(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
