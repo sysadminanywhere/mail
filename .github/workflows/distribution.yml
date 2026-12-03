@@ -228,9 +228,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           MAIL_VERSION: ${{ needs.windows-x64.outputs.version }}
         run: |
+          release_title="Mail $MAIL_VERSION"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             release_tag="$GITHUB_REF_NAME"
-            release_title="Mail $MAIL_VERSION"
             create_options=(--verify-tag)
             if [[ "$release_tag" != "v$MAIL_VERSION" ]]; then
               echo "Release tag $release_tag must match application version v$MAIL_VERSION." >&2
@@ -238,7 +238,6 @@ jobs:
             fi
           else
             release_tag="v$MAIL_VERSION-main.$GITHUB_RUN_NUMBER"
-            release_title="Mail $MAIL_VERSION · main #$GITHUB_RUN_NUMBER"
             create_options=(--target "$GITHUB_SHA")
             if tag_commit="$(gh api "repos/$GH_REPO/commits/$release_tag" --jq .sha 2>/dev/null)" &&
                [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
