@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:rich="using:AvRichTextBox"
+        xmlns:loc="using:Mail.App.Localization"
+        xmlns:mail="using:Mail.App.Controls"
+        x:Class="Mail.App.Views.SignatureEditorWindow"
+        Classes="mailDialog" Title="{loc:Loc EditSignature}"
+        Width="580" Height="390" MinWidth="420" MinHeight="280"
+        WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <StackPanel Margin="18,12,18,8" Spacing="4">
+            <TextBlock Classes="screenTitle" Text="{loc:Loc Signature}" />
+            <TextBlock Text="{loc:Loc SignatureUseHint}" TextWrapping="Wrap" Foreground="{DynamicResource MailMuted}" />
+        </StackPanel>
+        <Border Grid.Row="1" Classes="paper" Margin="18,0,18,12" ClipToBounds="True">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" Background="{DynamicResource MailRail}"
+                        BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                    <DockPanel>
+                        <ToggleButton x:Name="PreviewButton" DockPanel.Dock="Right" Content="{loc:Loc SignaturePreview}"
+                                      Click="OnPreviewClicked" />
+                        <StackPanel x:Name="FormatButtons" Orientation="Horizontal" Spacing="4">
+                            <Button Classes="secondary" Content="B" FontSize="11" FontWeight="Bold" Tag="ToggleBold"
+                                    ToolTip.Tip="{loc:Loc FormatBold}" AutomationProperties.Name="{loc:Loc FormatBold}" Click="OnFormatClicked" />
+                            <Button Classes="secondary" Content="I" FontSize="11" FontStyle="Italic" Tag="ToggleItalic"
+                                    ToolTip.Tip="{loc:Loc FormatItalic}" AutomationProperties.Name="{loc:Loc FormatItalic}" Click="OnFormatClicked" />
+                            <Button Classes="secondary" Tag="ToggleUnderline" ToolTip.Tip="{loc:Loc FormatUnderline}"
+                                    AutomationProperties.Name="{loc:Loc FormatUnderline}" Click="OnFormatClicked">
+                                <TextBlock Text="U" FontSize="11" TextDecorations="Underline" />
+                            </Button>
+                            <Button Classes="secondary" ToolTip.Tip="{loc:Loc InsertLink}"
+                                    AutomationProperties.Name="{loc:Loc InsertLink}" Click="OnLinkClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Link}" />
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <rich:RichTextBox x:Name="Editor" Padding="12,8" BorderThickness="0"
+                                  AutomationProperties.Name="{loc:Loc Signature}" ShowDebuggerPanelInDebugMode="False" />
+            </DockPanel>
+        </Border>
+        <Border Grid.Row="2" Classes="actionBar" Padding="18,10">
+            <DockPanel>
+                <Button x:Name="ClearButton" DockPanel.Dock="Left" Classes="secondary" Click="OnClearClicked"
+                        Content="{loc:Loc ClearSignature}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Button Classes="secondary" IsCancel="True" Click="OnCancelClicked" Content="{loc:Loc Cancel}" />
+                    <Button Classes="primary" Click="OnSaveClicked" Content="{loc:Loc Save}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

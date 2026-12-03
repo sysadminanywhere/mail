@@ -97,6 +97,8 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     [ObservableProperty]
     private InfoBarSeverity statusSeverity = InfoBarSeverity.Informational;
 
+    public string? SignatureRtf { get; set; }
+
     public MailAccount? SavedAccount { get; private set; }
 
     public void Load(MailAccount? account)
@@ -127,6 +129,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
             SmtpUseSsl = account.SmtpUseSsl;
             Color = account.Color;
             Signature = account.Signature;
+            SignatureRtf = account.SignatureRtf;
         }
 
         var matched = account is null
@@ -301,6 +304,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         Password = string.Empty;
         Color = ColorOptions[0];
         Signature = string.Empty;
+        SignatureRtf = null;
     }
 
     private void ApplyServerDefaults(ProviderPreset preset)
@@ -336,7 +340,8 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         account.SmtpPort = SmtpPort;
         account.SmtpUseSsl = SmtpUseSsl;
         account.Color = IsValidColor(Color) ? Color : ColorOptions[0];
-        account.Signature = Signature.Trim();
+        account.Signature = SignatureRtf is null ? Signature.Trim() : Signature;
+        account.SignatureRtf = SignatureRtf;
         return account;
     }
 

@@ -141,9 +141,9 @@
         <Grid Grid.Row="1" Margin="10,9,10,7">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="226" MinWidth="192" MaxWidth="340" />
-                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="0.68*" MinWidth="290" />
-                <ColumnDefinition Width="6" />
+                <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="*" MinWidth="340" />
             </Grid.ColumnDefinitions>
             <Border Grid.Column="0" CornerRadius="10" Background="{DynamicResource MailRail}"
@@ -177,20 +177,17 @@
                     </ListBox.Styles>
                 </ListBox>
                 <Border Grid.Row="3" Margin="8,6,8,0" Padding="0,8,0,0" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,1,0,0">
-                    <DockPanel>
-                        <ProgressBar DockPanel.Dock="Right" Width="16" Height="16" Margin="4" Foreground="{DynamicResource MailAccent}" IsIndeterminate="True" IsVisible="{Binding IsSyncing}" />
-                        <StackPanel Orientation="Horizontal">
-                            <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Refresh}" Command="{Binding RefreshCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Refresh}">
-                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Refresh}" />
-                            </Button>
-                            <Button Classes="quiet" AutomationProperties.Name="{loc:Loc LocalDrafts}" Command="{Binding OpenDraftsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc LocalDrafts}">
-                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Draft}" />
-                            </Button>
-                            <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Settings}" Command="{Binding OpenSettingsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Settings}">
-                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Settings}" />
-                            </Button>
-                        </StackPanel>
-                    </DockPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Refresh}" Command="{Binding RefreshCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Refresh}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Refresh}" />
+                        </Button>
+                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc LocalDrafts}" Command="{Binding OpenDraftsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc LocalDrafts}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Draft}" />
+                        </Button>
+                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Settings}" Command="{Binding OpenSettingsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Settings}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Settings}" />
+                        </Button>
+                    </StackPanel>
                 </Border>
             </Grid>
             <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" ShowsPreview="True" Width="5" />
@@ -393,7 +390,13 @@
             </Border>
         </Grid>
         <Border Grid.Row="2" Padding="16,6" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,1,0,0">
-            <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
+                           Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                <ProgressBar Grid.Column="1" Width="112" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"
+                             Foreground="{DynamicResource MailAccent}" AutomationProperties.Name="{loc:Loc Refresh}"
+                             IsIndeterminate="True" IsVisible="{Binding IsSyncing}" />
+            </Grid>
         </Border>
     </Grid>
 </Window>

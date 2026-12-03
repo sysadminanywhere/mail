@@ -29,6 +29,9 @@ public interface IMailStore
     Task RenameFolderTreeAsync(Guid accountId, string oldPath, string newPath, string displayName,
         char separator, CancellationToken cancellationToken = default);
 
+    Task PrepareFolderSyncAsync(long folderId, uint uidValidity, bool reset,
+        CancellationToken cancellationToken = default);
+
     Task UpdateFolderSyncStateAsync(
         long folderId,
         uint uidValidity,
@@ -47,6 +50,8 @@ public interface IMailStore
         CancellationToken cancellationToken = default);
 
     Task<long> UpsertMessageAsync(MessageSummary message, CancellationToken cancellationToken = default);
+    Task UpsertMessagesAsync(IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(long folderId, CancellationToken cancellationToken = default);
     Task UpdateMessageFlagsAsync(long folderId, IReadOnlyList<(uint Uid, bool IsRead, bool IsFlagged)> flags,
         CancellationToken cancellationToken = default);

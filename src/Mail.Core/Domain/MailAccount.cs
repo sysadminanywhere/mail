@@ -25,6 +25,8 @@ public sealed class MailAccount
     public string Color { get; set; } = "#0078D4";
     public string Signature { get; set; } = string.Empty;
 
+    public string? SignatureRtf { get; set; }
+
     public bool IsEnabled { get; set; } = true;
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

@@ -639,26 +639,32 @@ public sealed class ImapMailService : IMailService
             var reset = entity.UidValidity != 0 && entity.UidValidity != uidValidity;
             var firstNewUid = account.IsEnabled && entity.Role == FolderRole.Inbox &&
                               !reset && entity.UidValidity != 0 ? entity.UidNext : 0;
+            var stored = (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken)).ToHashSet();
             if (reset)
-            {
                 _logger.LogInformation("UIDVALIDITY changed for {Folder}, resetting cache", entity.FullName);
-                await _store.DeleteMessagesForFolderAsync(entity.Id, cancellationToken);
+
+            // Old interrupted syncs can have messages without a known UID validity. Revalidate those
+            // once before marking their UIDs as safe to reuse. New batches can resume immediately.
+            if (reset || (entity.UidValidity == 0 && stored.Count == 0))
+            {
+                await _store.PrepareFolderSyncAsync(entity.Id, uidValidity, reset, cancellationToken);
+                entity.UidValidity = uidValidity;
                 entity.UidNext = 0;
+                if (reset)
+                    stored.Clear();
             }
 
-            // Older caches hold only part of the mailbox. UIDNEXT alone cannot find those gaps.
-            var cached = reset || entity.UidValidity == 0
-                ? new HashSet<uint>()
-                : (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken)).ToHashSet();
+            var cached = entity.UidValidity == uidValidity && uidValidity != 0 ? stored : new HashSet<uint>();
             var allUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted, cancellationToken);
-            var pending = allUids.Where(uid => !cached.Contains(uid.Id));
-
+            var pending = allUids.Where(uid => !cached.Contains(uid.Id)).ToArray();
             if (cached.Count > 0)
             {
-                var existing = allUids.Where(uid => cached.Contains(uid.Id));
+                var existing = allUids.Where(uid => cached.Contains(uid.Id)).ToArray();
                 var flags = new List<(uint Uid, bool IsRead, bool IsFlagged)>();
+                var checkedCount = 0;
                 foreach (var chunk in existing.Chunk(FetchChunkSize))
                 {
+                    progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, checkedCount, existing.Length, CheckingFlags: true));
                     var summaries = await serverFolder.FetchAsync(chunk,
                         new FetchRequest(MessageSummaryItems.Flags), cancellationToken);
                     flags.AddRange(summaries
@@ -666,6 +672,7 @@ public sealed class ImapMailService : IMailService
                         .Select(summary => (summary.UniqueId.Id,
                             (summary.Flags.GetValueOrDefault() & MessageFlags.Seen) != 0,
                             (summary.Flags.GetValueOrDefault() & MessageFlags.Flagged) != 0)));
+                    checkedCount += chunk.Length;
                 }
 
                 await _store.UpdateMessageFlagsAsync(entity.Id, flags, cancellationToken);
@@ -680,38 +687,30 @@ public sealed class ImapMailService : IMailService
 
             var fetched = 0;
             var newUnreadCount = 0;
+            if (pending.Length > 0)
+                progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, 0, pending.Length));
+
             foreach (var chunk in pending.Chunk(FetchChunkSize))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var summaries = await serverFolder.FetchAsync(chunk.ToList(), request, cancellationToken);
+                var summaries = await serverFolder.FetchAsync(chunk, request, cancellationToken);
+                var messages = summaries.OrderBy(summary => summary.UniqueId.Id)
+                    .Select(summary => MapSummary(account, entity, summary)).ToArray();
+                await _store.UpsertMessagesAsync(messages, cancellationToken);
+                fetched += messages.Length;
+                if (firstNewUid > 0)
+                    newUnreadCount += summaries.Count(summary => summary.UniqueId.Id >= firstNewUid &&
+                        summary.Flags.HasValue && !summary.Flags.Value.HasFlag(MessageFlags.Seen));
 
-                foreach (var summary in summaries.OrderBy(s => s.UniqueId.Id))
-                {
-                    var message = MapSummary(account, entity, summary);
-                    await _store.UpsertMessageAsync(message, cancellationToken);
-                    fetched++;
-                    if (firstNewUid > 0 && message.Uid >= firstNewUid && summary.Flags.HasValue && !message.IsRead)
-                    {
-                        newUnreadCount++;
-                    }
-                }
-
-                progress?.Report(new SyncProgress(
-                    account.Id,
-                    entity.DisplayName,
-                    0,
-                    1,
-                    fetched));
+                progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, fetched, pending.Length));
             }
 
-            if (cached.Count > 0)
+            if (stored.Count > 0)
             {
                 var serverUids = allUids.Select(uid => uid.Id).ToHashSet();
-                var removed = cached.Where(uid => !serverUids.Contains(uid)).ToArray();
+                var removed = stored.Where(uid => !serverUids.Contains(uid)).ToArray();
                 if (removed.Length > 0)
-                {
                     await _store.DeleteCachedMessagesAsync(entity.Id, removed, cancellationToken);
-                }
             }
 
             await _store.RefreshFolderCountsAsync(entity.Id, cancellationToken);

@@ -23,6 +23,14 @@
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="8,4" />
         </Style>
+        <Style Selector="Button.editorAction">
+            <Setter Property="MinWidth" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="6,3" />
+        </Style>
+        <Style Selector="Button.editorAction.active /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
     </Window.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto">
@@ -66,18 +74,72 @@
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="{DynamicResource MailRail}"
                         BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,0,0,1">
-                    <WrapPanel Margin="12,8" IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}">
-                        <Button Classes="secondary" Content="B" FontSize="11" FontWeight="Bold" Margin="0,0,4,0" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc FormatBold}" ToolTip.Tip="{loc:Loc FormatBold}" Tag="ToggleBold" Click="OnFormatClicked" />
-                        <Button Classes="secondary" Content="I" FontSize="11" FontStyle="Italic" Margin="0,0,4,0" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc FormatItalic}" ToolTip.Tip="{loc:Loc FormatItalic}" Tag="ToggleItalic" Click="OnFormatClicked" />
-                        <Button Classes="secondary" Margin="0,0,4,0" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc FormatUnderline}" ToolTip.Tip="{loc:Loc FormatUnderline}" Tag="ToggleUnderline" Click="OnFormatClicked">
-                            <TextBlock Text="U" FontSize="11" TextDecorations="Underline" />
-                        </Button>
-                        <Button Classes="secondary" Margin="0,0,4,0" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc FormatBullets}" ToolTip.Tip="{loc:Loc FormatBullets}" Tag="ToggleBullets" Click="OnFormatClicked"><Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Bullets}" /></Button>
-                        <Button Classes="secondary" Margin="0,0,4,0" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc FormatNumbering}" ToolTip.Tip="{loc:Loc FormatNumbering}" Tag="ToggleNumbering" Click="OnFormatClicked"><Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NumberedList}" /></Button>
-                        <Button Classes="secondary" MinWidth="32" MinHeight="24" Padding="8,3" AutomationProperties.Name="{loc:Loc InsertLink}"
-                                ToolTip.Tip="{loc:Loc InsertLink}" Click="OnInsertLink">
-                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Link}" />
-                        </Button>
+                    <WrapPanel Margin="10,6" IsEnabled="{Binding !IsBusy}">
+                        <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,9,0">
+                            <Button Classes="secondary editorAction"
+                                    AutomationProperties.Name="{loc:Loc FormatFontSize}" ToolTip.Tip="{loc:Loc FormatFontSize}">
+                                <StackPanel Orientation="Horizontal" Spacing="3">
+                                    <TextBlock x:Name="SizeLabel" Text="11" VerticalAlignment="Center" />
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronDown}" Width="8" Height="8" />
+                                </StackPanel>
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuItem Header="9" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="10" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="11" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="12" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="14" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="16" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="18" Click="OnFontSizeClicked" />
+                                        <MenuItem Header="24" Click="OnFontSizeClicked" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button x:Name="BoldButton" Classes="secondary editorAction" Content="B" FontWeight="Bold"
+                                    AutomationProperties.Name="{loc:Loc FormatBold}" ToolTip.Tip="{loc:Loc FormatBold}"
+                                    Tag="ToggleBold" Click="OnFormatClicked" />
+                            <Button x:Name="ItalicButton" Classes="secondary editorAction" Content="I" FontStyle="Italic"
+                                    AutomationProperties.Name="{loc:Loc FormatItalic}" ToolTip.Tip="{loc:Loc FormatItalic}"
+                                    Tag="ToggleItalic" Click="OnFormatClicked" />
+                            <Button x:Name="UnderlineButton" Classes="secondary editorAction"
+                                    AutomationProperties.Name="{loc:Loc FormatUnderline}" ToolTip.Tip="{loc:Loc FormatUnderline}"
+                                    Tag="ToggleUnderline" Click="OnFormatClicked">
+                                <TextBlock Text="U" TextDecorations="Underline" />
+                            </Button>
+                            <Button x:Name="StrikeButton" Classes="secondary editorAction"
+                                    AutomationProperties.Name="{loc:Loc FormatStrikethrough}" ToolTip.Tip="{loc:Loc FormatStrikethrough}"
+                                    Tag="ToggleStrikethrough" Click="OnFormatClicked">
+                                <TextBlock Text="S" TextDecorations="Strikethrough" />
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,9,0">
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc FormatAlignLeft}"
+                                    ToolTip.Tip="{loc:Loc FormatAlignLeft}" Tag="Left" Click="OnAlignmentClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.AlignLeft}" />
+                            </Button>
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc FormatAlignCenter}"
+                                    ToolTip.Tip="{loc:Loc FormatAlignCenter}" Tag="Center" Click="OnAlignmentClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.AlignCenter}" />
+                            </Button>
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc FormatAlignRight}"
+                                    ToolTip.Tip="{loc:Loc FormatAlignRight}" Tag="Right" Click="OnAlignmentClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.AlignRight}" />
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="3">
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc FormatBullets}"
+                                    ToolTip.Tip="{loc:Loc FormatBullets}" Tag="ToggleBullets" Click="OnFormatClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Bullets}" />
+                            </Button>
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc FormatNumbering}"
+                                    ToolTip.Tip="{loc:Loc FormatNumbering}" Tag="ToggleNumbering" Click="OnFormatClicked">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NumberedList}" />
+                            </Button>
+                            <Button Classes="secondary editorAction" AutomationProperties.Name="{loc:Loc InsertLink}"
+                                    ToolTip.Tip="{loc:Loc InsertLink}" Click="OnInsertLink">
+                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Link}" />
+                            </Button>
+                        </StackPanel>
                     </WrapPanel>
                 </Border>
                 <rich:RichTextBox x:Name="BodyEditor" Padding="12,8" AutomationProperties.Name="{loc:Loc Body}"

@@ -15,6 +15,18 @@ public partial class AccountEditorWindow : Window
         Closed += (_, _) => viewModel.RequestClose -= OnRequestClose;
     }
 
+    private async void OnEditSignatureClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not AccountEditorViewModel account)
+            return;
+
+        if (await new SignatureEditorWindow(account).ShowDialog<SignatureEditorWindow.Result?>(this) is { } result)
+        {
+            account.Signature = result.Text;
+            account.SignatureRtf = result.Rtf;
+        }
+    }
+
     private void OnRequestClose(object? sender, bool result)
     {
         try

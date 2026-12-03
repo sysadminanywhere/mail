@@ -223,16 +223,28 @@
   <data name="UpdatesCheck" xml:space="preserve"><value>Проверить обновления</value></data>
   <data name="UpdatesChecking" xml:space="preserve"><value>Проверяем обновления…</value></data>
   <data name="UpdatesCurrent" xml:space="preserve"><value>У вас последняя доступная версия.</value></data>
-  <data name="UpdatesAvailable" xml:space="preserve"><value>Доступна версия {0}.</value></data>
-  <data name="UpdatesAvailableHint" xml:space="preserve"><value>Версия {0} доступна в разделе «Настройки → Обновления».</value></data>
+  <data name="UpdatesAvailable" xml:space="preserve"><value>Доступно обновление Mail ({0}).</value></data>
+  <data name="UpdatesAvailableHint" xml:space="preserve"><value>Доступно обновление Mail ({0}). Откройте «Настройки → Обновления».</value></data>
   <data name="UpdatesUnsupported" xml:space="preserve"><value>Для этой платформы обновления недоступны.</value></data>
   <data name="UpdatesCheckFailed" xml:space="preserve"><value>Не удалось проверить обновления. Попробуйте позже.</value></data>
   <data name="UpdatesInstall" xml:space="preserve"><value>Скачать и установить</value></data>
-  <data name="UpdatesInstallConfirm" xml:space="preserve"><value>Скачать версию {0} и открыть системный установщик?</value></data>
+  <data name="UpdatesInstallConfirm" xml:space="preserve"><value>Скачать обновление Mail ({0}) и открыть установщик?</value></data>
   <data name="UpdatesDownloading" xml:space="preserve"><value>Скачиваем и проверяем установщик…</value></data>
   <data name="UpdatesCanceled" xml:space="preserve"><value>Загрузка отменена.</value></data>
   <data name="UpdatesDownloadFailed" xml:space="preserve"><value>Не удалось скачать или проверить установщик. Попробуйте ещё раз.</value></data>
   <data name="UpdatesInstallerOpened" xml:space="preserve"><value>Установщик открыт. Следуйте его инструкциям и перезапустите Mail после установки.</value></data>
   <data name="UpdatesOpenManually" xml:space="preserve"><value>Установщик скачан. Откройте его из папки или через менеджер пакетов.</value></data>
   <data name="UpdatesOpenFolder" xml:space="preserve"><value>Открыть папку установщика</value></data>
+  <data name="SyncCheckingFlags" xml:space="preserve"><value>{0}: проверка статусов писем ({1:N0} из {2:N0})</value></data>
+  <data name="SyncDownloadingMessages" xml:space="preserve"><value>{0}: загрузка писем ({1:N0} из {2:N0})</value></data>
+  <data name="EditSignature" xml:space="preserve"><value>Редактировать подпись</value></data>
+  <data name="SignaturePreview" xml:space="preserve"><value>Предпросмотр</value></data>
+  <data name="ClearSignature" xml:space="preserve"><value>Очистить подпись</value></data>
+  <data name="SignatureUseHint" xml:space="preserve"><value>Эта подпись добавляется в новые письма, ответы и пересылки с этого аккаунта.</value></data>
+  <data name="EditLink" xml:space="preserve"><value>Изменить ссылку</value></data>
+  <data name="FormatAlignCenter" xml:space="preserve"><value>По центру</value></data>
+  <data name="FormatAlignLeft" xml:space="preserve"><value>По левому краю</value></data>
+  <data name="FormatAlignRight" xml:space="preserve"><value>По правому краю</value></data>
+  <data name="FormatFontSize" xml:space="preserve"><value>Размер шрифта</value></data>
+  <data name="FormatStrikethrough" xml:space="preserve"><value>Зачёркнутый</value></data>
 </root>

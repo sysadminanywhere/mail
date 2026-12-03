@@ -128,7 +128,7 @@ public sealed partial class UpdateViewModel(ReleaseUpdates releases, ILogger<Upd
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException or
                                    OperationCanceledException or System.ComponentModel.Win32Exception)
         {
-            logger.LogWarning(ex, "Unable to install Mail update {Version}", update.Version.DisplayName);
+            logger.LogWarning(ex, "Unable to install Mail update {Version}, build {Build}", update.Version.Version, update.Version.Build);
             Status = loc[InstallerPath is null ? "UpdatesDownloadFailed" : "UpdatesOpenManually"];
         }
         finally

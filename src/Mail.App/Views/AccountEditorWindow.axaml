@@ -59,8 +59,13 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Margin="0,18,0,6" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Signature}" />
-                <TextBox MinHeight="90" AcceptsReturn="True" AutomationProperties.Name="{loc:Loc Signature}" Text="{Binding Signature}" TextWrapping="Wrap" PlaceholderText="{loc:Loc SignatureHint}" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <DockPanel Margin="0,18,0,6">
+                    <Button DockPanel.Dock="Right" Classes="secondary"
+                            Click="OnEditSignatureClicked" Content="{loc:Loc EditSignature}" IsEnabled="{Binding !IsBusy}" />
+                    <TextBlock VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Signature}" />
+                </DockPanel>
+                <TextBlock MaxHeight="60" Text="{Binding Signature}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
+                           Foreground="{DynamicResource MailMuted}" />
             </StackPanel>
         </ScrollViewer>
         <Border Classes="actionBar" Grid.Row="2">

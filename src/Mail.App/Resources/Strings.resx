@@ -223,16 +223,28 @@ Subject: {2}</value></data>
   <data name="UpdatesCheck" xml:space="preserve"><value>Check for updates</value></data>
   <data name="UpdatesChecking" xml:space="preserve"><value>Checking for updates…</value></data>
   <data name="UpdatesCurrent" xml:space="preserve"><value>You have the latest available version.</value></data>
-  <data name="UpdatesAvailable" xml:space="preserve"><value>Version {0} is available.</value></data>
-  <data name="UpdatesAvailableHint" xml:space="preserve"><value>Version {0} is available in Settings → Updates.</value></data>
+  <data name="UpdatesAvailable" xml:space="preserve"><value>A Mail update is available ({0}).</value></data>
+  <data name="UpdatesAvailableHint" xml:space="preserve"><value>A Mail update is available ({0}). Open Settings → Updates.</value></data>
   <data name="UpdatesUnsupported" xml:space="preserve"><value>Updates are unavailable for this platform.</value></data>
   <data name="UpdatesCheckFailed" xml:space="preserve"><value>Could not check for updates. Try again later.</value></data>
   <data name="UpdatesInstall" xml:space="preserve"><value>Download and install</value></data>
-  <data name="UpdatesInstallConfirm" xml:space="preserve"><value>Download version {0} and open its system installer?</value></data>
+  <data name="UpdatesInstallConfirm" xml:space="preserve"><value>Download the Mail update ({0}) and open the installer?</value></data>
   <data name="UpdatesDownloading" xml:space="preserve"><value>Downloading and verifying the installer…</value></data>
   <data name="UpdatesCanceled" xml:space="preserve"><value>Download canceled.</value></data>
   <data name="UpdatesDownloadFailed" xml:space="preserve"><value>Could not download or verify the installer. Try again.</value></data>
   <data name="UpdatesInstallerOpened" xml:space="preserve"><value>Installer opened. Follow its instructions and restart Mail after installation.</value></data>
   <data name="UpdatesOpenManually" xml:space="preserve"><value>The installer was downloaded. Open it from the folder or use your system package manager.</value></data>
   <data name="UpdatesOpenFolder" xml:space="preserve"><value>Open installer folder</value></data>
+  <data name="SyncCheckingFlags" xml:space="preserve"><value>{0}: checking message flags ({1:N0} of {2:N0})</value></data>
+  <data name="SyncDownloadingMessages" xml:space="preserve"><value>{0}: downloading messages ({1:N0} of {2:N0})</value></data>
+  <data name="EditSignature" xml:space="preserve"><value>Edit signature</value></data>
+  <data name="SignaturePreview" xml:space="preserve"><value>Preview</value></data>
+  <data name="ClearSignature" xml:space="preserve"><value>Clear signature</value></data>
+  <data name="SignatureUseHint" xml:space="preserve"><value>This signature is added to new messages, replies, and forwards from this account.</value></data>
+  <data name="EditLink" xml:space="preserve"><value>Edit link</value></data>
+  <data name="FormatAlignCenter" xml:space="preserve"><value>Center</value></data>
+  <data name="FormatAlignLeft" xml:space="preserve"><value>Align left</value></data>
+  <data name="FormatAlignRight" xml:space="preserve"><value>Align right</value></data>
+  <data name="FormatFontSize" xml:space="preserve"><value>Font size</value></data>
+  <data name="FormatStrikethrough" xml:space="preserve"><value>Strikethrough</value></data>
 </root>

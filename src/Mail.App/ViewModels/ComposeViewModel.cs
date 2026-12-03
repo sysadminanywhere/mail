@@ -31,6 +31,8 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public string? DraftRichText { get; private set; }
 
+    internal (int Start, int PreviousLength, string Text, string? Rtf)? AutomaticSignature { get; private set; }
+
     public Func<string>? ReadBody { get; set; }
 
     public Func<(string? Html, string? RichText)>? ReadFormatting { get; set; }
@@ -91,6 +93,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         IsSavedDraft = draft is not null;
         _quotedBody = body.ReplaceLineEndings("\n");
         _insertedSignature = string.Empty;
+        AutomaticSignature = null;
         _manageSignature = draft is null;
         To = draft?.To ?? to;
         Cc = draft?.Cc ?? cc ?? string.Empty;
@@ -115,6 +118,12 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public ComposeOutcome Outcome { get; private set; }
 
+    internal void KeepEditedSignature()
+    {
+        _manageSignature = false;
+        AutomaticSignature = null;
+    }
+
     partial void OnSelectedAccountChanged(MailAccount? value)
     {
         if (value is null || !_manageSignature)
@@ -134,15 +143,17 @@ public sealed partial class ComposeViewModel : ObservableObject
             !body.AsSpan(signatureStart, _insertedSignature.Length).SequenceEqual(_insertedSignature.AsSpan()))
         {
             // Preserve a signature the sender has edited or removed.
-            _manageSignature = false;
+            KeepEditedSignature();
             return;
         }
 
-        var signature = string.IsNullOrWhiteSpace(value.Signature)
-            ? string.Empty
-            : $"\n\n-- \n{value.Signature.ReplaceLineEndings("\n")}";
+        const string separator = "\n\n-- \n";
+        var text = value.Signature.ReplaceLineEndings("\n");
+        var signature = string.IsNullOrWhiteSpace(text) ? string.Empty : separator + text;
+        AutomaticSignature = (signatureStart, _insertedSignature.Length, signature, value.SignatureRtf);
         Body = body[..signatureStart] + signature + body[quoteStart..];
         _insertedSignature = signature;
+        OnPropertyChanged(nameof(AutomaticSignature));
     }
 
     [RelayCommand]

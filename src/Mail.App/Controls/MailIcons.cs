@@ -30,4 +30,7 @@ public static class MailIcons
     public static Geometry Bullets { get; } = Geometry.Parse("M 8,6 H 21 M 8,12 H 21 M 8,18 H 21 M 3,6 H 3.1 M 3,12 H 3.1 M 3,18 H 3.1");
     public static Geometry NumberedList { get; } = Geometry.Parse("M 3,4 L 5,3 V 9 M 3,9 H 7 M 3,14 Q 7,12 7,15 L 3,20 H 7 M 11,6 H 21 M 11,12 H 21 M 11,18 H 21");
     public static Geometry Link { get; } = Geometry.Parse("M 10,8 L 13,5 A 4,4 0 0 1 19,11 L 16,14 M 8,10 L 5,13 A 4,4 0 0 0 11,19 L 14,16 M 8,16 L 16,8");
+    public static Geometry AlignLeft { get; } = Geometry.Parse("M 3,5 H 21 M 3,10 H 15 M 3,15 H 21 M 3,20 H 15");
+    public static Geometry AlignCenter { get; } = Geometry.Parse("M 3,5 H 21 M 6,10 H 18 M 3,15 H 21 M 6,20 H 18");
+    public static Geometry AlignRight { get; } = Geometry.Parse("M 3,5 H 21 M 9,10 H 21 M 3,15 H 21 M 9,20 H 21");
 }

@@ -54,7 +54,8 @@ public sealed class SqliteMailStore : IMailStore
                 Color TEXT NOT NULL DEFAULT '#0078D4',
                 IsEnabled INTEGER NOT NULL DEFAULT 1,
                 CreatedAt TEXT NOT NULL,
-                Signature TEXT NOT NULL DEFAULT ''
+                Signature TEXT NOT NULL DEFAULT '',
+                SignatureRtf TEXT NULL
             );
 
             CREATE TABLE IF NOT EXISTS Drafts (
@@ -116,6 +117,7 @@ public sealed class SqliteMailStore : IMailStore
 
         // Additive migrations for databases created by earlier versions.
         await EnsureColumnAsync(connection, "Accounts", "Signature", "TEXT NOT NULL DEFAULT ''", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "SignatureRtf", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsJson", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "ReplyInfoJson", "TEXT NULL", cancellationToken);
@@ -184,7 +186,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf
             FROM Accounts
             ORDER BY CreatedAt;
             """;
@@ -205,7 +207,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf
             FROM Accounts
             WHERE Id = $id;
             """;
@@ -222,10 +224,10 @@ public sealed class SqliteMailStore : IMailStore
         command.CommandText = """
             INSERT INTO Accounts (
                 Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature)
+                ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf)
             VALUES (
                 $id, $displayName, $email, $userName, $imapHost, $imapPort, $smtpHost, $smtpPort,
-                $imapSsl, $smtpSsl, $color, $enabled, $createdAt, $signature)
+                $imapSsl, $smtpSsl, $color, $enabled, $createdAt, $signature, $signatureRtf)
             ON CONFLICT(Id) DO UPDATE SET
                 DisplayName = excluded.DisplayName,
                 EmailAddress = excluded.EmailAddress,
@@ -238,7 +240,8 @@ public sealed class SqliteMailStore : IMailStore
                 SmtpUseSsl = excluded.SmtpUseSsl,
                 Color = excluded.Color,
                 IsEnabled = excluded.IsEnabled,
-                Signature = excluded.Signature;
+                Signature = excluded.Signature,
+                SignatureRtf = excluded.SignatureRtf;
             """;
         AddAccountParameters(command, account);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -463,6 +466,27 @@ public sealed class SqliteMailStore : IMailStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task PrepareFolderSyncAsync(long folderId, uint uidValidity, bool reset,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM Messages WHERE FolderId = $id AND $reset;
+            UPDATE Folders SET UidValidity = $uidValidity, UidNext = 0, LastSyncedAt = NULL,
+                TotalCount = CASE WHEN $reset THEN 0 ELSE TotalCount END,
+                UnreadCount = CASE WHEN $reset THEN 0 ELSE UnreadCount END
+            WHERE Id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", folderId);
+        command.Parameters.AddWithValue("$reset", reset);
+        command.Parameters.AddWithValue("$uidValidity", (long)uidValidity);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task UpdateFolderSyncStateAsync(
         long folderId,
         uint uidValidity,
@@ -553,6 +577,35 @@ public sealed class SqliteMailStore : IMailStore
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        PrepareMessageUpsert(command);
+        SetMessageParameters(command, message);
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        message.Id = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        return message.Id;
+    }
+
+    public async Task UpsertMessagesAsync(IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default)
+    {
+        if (messages.Count == 0)
+            return;
+
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        PrepareMessageUpsert(command);
+        foreach (var message in messages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SetMessageParameters(command, message);
+            await command.ExecuteScalarAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static void PrepareMessageUpsert(SqliteCommand command)
+    {
         command.CommandText = """
             INSERT INTO Messages (
                 AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
@@ -574,24 +627,38 @@ public sealed class SqliteMailStore : IMailStore
                 Size = excluded.Size
             RETURNING Id;
             """;
-        command.Parameters.AddWithValue("$accountId", message.AccountId.ToString("D"));
-        command.Parameters.AddWithValue("$folderId", message.FolderId);
-        command.Parameters.AddWithValue("$uid", (long)message.Uid);
-        command.Parameters.AddWithValue("$messageId", (object?)message.MessageId ?? DBNull.Value);
-        command.Parameters.AddWithValue("$subject", message.Subject);
-        command.Parameters.AddWithValue("$fromName", message.FromName);
-        command.Parameters.AddWithValue("$fromAddress", message.FromAddress);
-        command.Parameters.AddWithValue("$to", message.ToAddresses);
-        command.Parameters.AddWithValue("$date", ToDb(message.Date.ToUniversalTime()));
-        command.Parameters.AddWithValue("$preview", message.Preview);
-        command.Parameters.AddWithValue("$isRead", message.IsRead ? 1 : 0);
-        command.Parameters.AddWithValue("$isFlagged", message.IsFlagged ? 1 : 0);
-        command.Parameters.AddWithValue("$hasAttachments", message.HasAttachments ? 1 : 0);
-        command.Parameters.AddWithValue("$size", message.Size);
+        command.Parameters.AddWithValue("$accountId", DBNull.Value);
+        command.Parameters.AddWithValue("$folderId", DBNull.Value);
+        command.Parameters.AddWithValue("$uid", DBNull.Value);
+        command.Parameters.AddWithValue("$messageId", DBNull.Value);
+        command.Parameters.AddWithValue("$subject", DBNull.Value);
+        command.Parameters.AddWithValue("$fromName", DBNull.Value);
+        command.Parameters.AddWithValue("$fromAddress", DBNull.Value);
+        command.Parameters.AddWithValue("$to", DBNull.Value);
+        command.Parameters.AddWithValue("$date", DBNull.Value);
+        command.Parameters.AddWithValue("$preview", DBNull.Value);
+        command.Parameters.AddWithValue("$isRead", DBNull.Value);
+        command.Parameters.AddWithValue("$isFlagged", DBNull.Value);
+        command.Parameters.AddWithValue("$hasAttachments", DBNull.Value);
+        command.Parameters.AddWithValue("$size", DBNull.Value);
+    }
 
-        var value = await command.ExecuteScalarAsync(cancellationToken);
-        message.Id = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-        return message.Id;
+    private static void SetMessageParameters(SqliteCommand command, MessageSummary message)
+    {
+        command.Parameters["$accountId"].Value = message.AccountId.ToString("D");
+        command.Parameters["$folderId"].Value = message.FolderId;
+        command.Parameters["$uid"].Value = (long)message.Uid;
+        command.Parameters["$messageId"].Value = (object?)message.MessageId ?? DBNull.Value;
+        command.Parameters["$subject"].Value = message.Subject;
+        command.Parameters["$fromName"].Value = message.FromName;
+        command.Parameters["$fromAddress"].Value = message.FromAddress;
+        command.Parameters["$to"].Value = message.ToAddresses;
+        command.Parameters["$date"].Value = ToDb(message.Date.ToUniversalTime());
+        command.Parameters["$preview"].Value = message.Preview;
+        command.Parameters["$isRead"].Value = message.IsRead ? 1 : 0;
+        command.Parameters["$isFlagged"].Value = message.IsFlagged ? 1 : 0;
+        command.Parameters["$hasAttachments"].Value = message.HasAttachments ? 1 : 0;
+        command.Parameters["$size"].Value = message.Size;
     }
 
     public async Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(
@@ -698,7 +765,7 @@ public sealed class SqliteMailStore : IMailStore
                    m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
                    m.HasAttachments, m.Size,
                    a.Id, a.DisplayName, a.EmailAddress, a.UserName, a.ImapHost, a.ImapPort, a.SmtpHost,
-                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature,
+                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature, a.SignatureRtf,
                    f.FullName, f.DisplayName, f.Role, f.UidValidity
             FROM Messages m
             JOIN Folders f ON f.Id = m.FolderId
@@ -729,10 +796,10 @@ public sealed class SqliteMailStore : IMailStore
             {
                 Id = message.FolderId,
                 AccountId = message.AccountId,
-                FullName = reader.GetString(29),
-                DisplayName = reader.GetString(30),
-                Role = (FolderRole)reader.GetInt32(31),
-                UidValidity = (uint)reader.GetInt64(32),
+                FullName = reader.GetString(30),
+                DisplayName = reader.GetString(31),
+                Role = (FolderRole)reader.GetInt32(32),
+                UidValidity = (uint)reader.GetInt64(33),
             };
 
             result.Add(new UnifiedMessage { Message = message, Account = account, Folder = folder });
@@ -913,6 +980,7 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$enabled", account.IsEnabled ? 1 : 0);
         command.Parameters.AddWithValue("$createdAt", ToDb(account.CreatedAt));
         command.Parameters.AddWithValue("$signature", account.Signature);
+        command.Parameters.AddWithValue("$signatureRtf", (object?)account.SignatureRtf ?? DBNull.Value);
     }
 
     private static MailAccount ReadAccount(SqliteDataReader reader, int offset) => new()
@@ -931,6 +999,7 @@ public sealed class SqliteMailStore : IMailStore
         IsEnabled = reader.GetInt32(offset + 11) != 0,
         CreatedAt = FromDb(reader.GetString(offset + 12)),
         Signature = reader.GetString(offset + 13),
+        SignatureRtf = reader.IsDBNull(offset + 14) ? null : reader.GetString(offset + 14),
     };
 
     private static MailFolder ReadFolder(SqliteDataReader reader, int offset) => new()

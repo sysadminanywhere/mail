@@ -31,8 +31,14 @@ internal static class Program
         LocalizationService.Instance.SetLanguage("en", persist: false);
         var store = new SqliteMailStore(AppPaths.DatabasePath);
         store.InitializeAsync().GetAwaiter().GetResult();
-        var account = new MailAccount { Id = Guid.NewGuid(), EmailAddress = "mail@example.test" };
+        var account = new MailAccount
+        {
+            Id = Guid.NewGuid(), EmailAddress = "mail@example.test",
+            Signature = "Mail Team", SignatureRtf = @"{\rtf1\ansi\b Mail Team}",
+        };
         store.SaveAccountAsync(account).GetAwaiter().GetResult();
+        var storedAccount = store.GetAccountsAsync().GetAwaiter().GetResult().Single();
+        Check(storedAccount.Signature == account.Signature && storedAccount.SignatureRtf == account.SignatureRtf);
         var folder = new MailFolder { AccountId = account.Id, FullName = "INBOX", Role = FolderRole.Inbox };
         folder.Id = store.SaveFolderAsync(folder).GetAwaiter().GetResult();
         var summary = new MessageSummary
@@ -137,6 +143,7 @@ internal static class Program
         vm.SelectedSidebarItem = null;
         Check(!vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
         Console.WriteLine("Folder actions reflect the selection, account state, and sync.");
+        CheckFolderSyncCheckpointAsync(store, account).GetAwaiter().GetResult();
         CheckImages();
         CheckUpdatesAsync().GetAwaiter().GetResult();
         var other = new MailAccount { Id = Guid.NewGuid() };
@@ -150,6 +157,33 @@ internal static class Program
         CheckStartTls(store).GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
+    }
+
+    private static async Task CheckFolderSyncCheckpointAsync(SqliteMailStore store, MailAccount account)
+    {
+        var folder = new MailFolder { AccountId = account.Id, FullName = "Sync fixture" };
+        folder.Id = await store.SaveFolderAsync(folder);
+        await store.PrepareFolderSyncAsync(folder.Id, 123, reset: false);
+
+        await store.UpsertMessagesAsync([
+            new MessageSummary { AccountId = account.Id, FolderId = folder.Id, Uid = 1, Subject = "First batch" },
+            new MessageSummary { AccountId = account.Id, FolderId = folder.Id, Uid = 2, Subject = "First batch" },
+        ]);
+        var partial = await store.GetFolderAsync(folder.Id);
+        Check(partial is { UidValidity: 123, UidNext: 0, LastSyncedAt: null });
+        Check((await store.GetCachedMessageUidsAsync(folder.Id)).Order().SequenceEqual([1u, 2u]));
+
+        var original = (await store.GetMessagesAsync(folder.Id, null)).Single(message => message.Uid == 1);
+        await store.UpsertMessagesAsync([
+            new MessageSummary { AccountId = account.Id, FolderId = folder.Id, Uid = 1, Subject = "Updated" },
+        ]);
+        Check((await store.GetMessageAsync(original.Id))?.Subject == "Updated");
+
+        await store.RefreshFolderCountsAsync(folder.Id);
+        await store.PrepareFolderSyncAsync(folder.Id, 456, reset: true);
+        Check((await store.GetCachedMessageUidsAsync(folder.Id)).Count == 0);
+        Check(await store.GetFolderAsync(folder.Id) is { UidValidity: 456, TotalCount: 0, LastSyncedAt: null });
+        Console.WriteLine("Folder sync checkpoints preserve partial batches and reset changed UID validity atomically.");
     }
 
     private static async Task CheckUpdatesAsync()
@@ -171,6 +205,7 @@ internal static class Program
         Check(UpdateVersion.TryParseTag("v0.1.1-main.8", out var older));
         Check(UpdateVersion.TryParseTag("v0.1.1-main.12", out var newer) && newer.CompareTo(older) > 0);
         Check(UpdateVersion.TryParseTag("v0.1.1", out var stable) && stable.CompareTo(newer) > 0);
+        Check(older.DisplayName == "0.1.1" && newer.DisplayName == "0.1.1" && stable.DisplayName == "0.1.1");
         Check(!UpdateVersion.TryParseTag("v0.1.1-main.012", out _) && !UpdateVersion.TryParseTag("v0.1", out _));
 
         var corrupt = false;
@@ -255,7 +290,8 @@ internal static class Program
                 MessageId = html.Id,
                 Html = "<p class='internal-token'>Coverage &amp; <strong>проверка</strong>.</p>",
             });
-            Check((await store.GetUnifiedInboxAsync("COVERAGE & ПРОВЕРКА")).Single().Message.Id == html.Id);
+            var unified = (await store.GetUnifiedInboxAsync("COVERAGE & ПРОВЕРКА")).Single();
+            Check(unified.Message.Id == html.Id && unified.Account.SignatureRtf == account.SignatureRtf);
             Check((await store.GetMessagesAsync(inbox.Id, "internal-token")).Count == 0);
             Check((await store.GetUnifiedInboxAsync("проверка", filter: MessageFilter.Unread)).Count == 0);
         }
@@ -319,13 +355,14 @@ internal static class Program
     private static void CheckDraft(SqliteMailStore store, MailAccount account)
     {
         var compose = new ComposeViewModel(store, null!);
-        compose.Load(account, "recipient@example.test", "Planning notes", "Message body");
+        const string quotedBody = "\n\n> Quoted message";
+        compose.Load(account, "recipient@example.test", "Planning notes", quotedBody);
         const string formatting = "fixture-formatted-draft";
         compose.ReadFormatting = () => ("<p>Message body</p>", formatting);
         compose.SaveDraftCommand.ExecuteAsync(null).GetAwaiter().GetResult();
 
         var draft = store.GetDraftsAsync().GetAwaiter().GetResult().Single();
-        Check(draft.Subject == "Planning notes" && draft.Body == "Message body" &&
+        Check(draft.Subject == "Planning notes" && draft.Body == $"\n\n-- \n{account.Signature}{quotedBody}" &&
             draft.To == "recipient@example.test" && draft.RichText == formatting);
         compose.Load(account, "", "", "", draft: draft);
         Check(compose.Body == draft.Body && compose.DraftRichText == formatting);

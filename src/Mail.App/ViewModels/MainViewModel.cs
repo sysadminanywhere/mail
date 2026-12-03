@@ -1381,13 +1381,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         continue;
                     }
 
-                    var progress = new Progress<SyncProgress>(p =>
-                    {
-                        if (!string.IsNullOrEmpty(p.FolderName))
-                        {
-                            StatusText = $"{LocalizationService.Instance["Syncing"]} {p.FolderName}";
-                        }
-                    });
+                    var progress = new Progress<SyncProgress>(UpdateSyncStatus);
 
                     var result = await _mailService.SyncAccountAsync(account, progress);
                     newUnreadCount += result.NewUnreadCount;
@@ -1427,6 +1421,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void UpdateSyncStatus(SyncProgress progress)
+    {
+        if (!IsSyncing || string.IsNullOrEmpty(progress.FolderName))
+            return;
+
+        var loc = LocalizationService.Instance;
+        StatusText = progress.MessagesTotal > 0
+            ? loc.Format(progress.CheckingFlags ? "SyncCheckingFlags" : "SyncDownloadingMessages",
+                progress.FolderName, progress.MessagesDone, progress.MessagesTotal)
+            : $"{loc["Syncing"]} {progress.FolderName}";
+    }
+
     private async Task SyncSingleAccountAsync(MailAccount account)
     {
         if (IsSyncing || !account.IsEnabled)
@@ -1439,7 +1445,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             StatusText = $"{LocalizationService.Instance["Syncing"]} {account.EmailAddress}";
-            var progress = new Progress<SyncProgress>(p => StatusText = $"{LocalizationService.Instance["Syncing"]} {p.FolderName}");
+            var progress = new Progress<SyncProgress>(UpdateSyncStatus);
             var result = await _mailService.SyncAccountAsync(account, progress);
             if (result.NewUnreadCount > 0)
             {

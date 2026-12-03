@@ -40,7 +40,7 @@ dotnet run --project src/Mail.App
 
 ## Builds and releases
 
-Every push to `main` builds and checks the four installers. Once all packaging jobs pass, GitHub Actions publishes them together under a tag such as `v0.1.1-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the tag and uploads any missing installers. A manually pushed tag matching `v<version>` also publishes a release.
+Every push to `main` builds and checks the four installers. Once all packaging jobs pass, GitHub Actions publishes them together under a tag such as `v0.2.0-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the tag and uploads any missing installers. A manually pushed tag matching `v<version>` also publishes a release.
 
 The application version appears in **Settings** and comes from the `Version` property in [Mail.App.csproj](src/Mail.App/Mail.App.csproj). The Windows job also checks a clean install and an in-place upgrade from 0.1.0.
 
@@ -70,14 +70,14 @@ The profile contains `mail.db`, `settings.json`, cached attachments and any cras
 2. Enter your display name, email address, username, and app password. Choose a provider preset or enter the IMAP and SMTP hosts and ports manually. Some providers reject regular account passwords and require an app password.
 3. Select **Test connection**, then **Save** to start the first sync.
 
-In **Settings**, you can change the language and theme or edit and remove accounts. The account editor lets you set a plain-text signature for new messages, replies, and forwards. You can edit or remove the signature before sending.
+In **Settings**, you can change the language and theme or edit and remove accounts. Select **Edit signature** in the account editor to format the signature, add links, or preview it. Mail inserts the account's signature in new messages, replies, and forwards. You can edit or remove it before sending.
 
 IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the server starts TLS immediately. Clear it to require STARTTLS before authentication.
 
 ## Compose and send
 
 - **Cc** and **Bcc** open separate recipient fields. Separate multiple addresses with commas or semicolons.
-- Format text with bold, italics, underlining, bulleted or numbered lists, and links. Attach files with the picker or drop them into the composer. Outgoing mail includes HTML and plain-text versions.
+- The formatting toolbar supports font size, bold, italics, underlining, strikethrough, paragraph alignment, and bulleted or numbered lists. Place the caret inside a link and use the link button to edit it. Use `Ctrl+B`, `Ctrl+I`, `Ctrl+U`, and `Ctrl+K` for text styles and links (`⌘` on macOS). Attach files with the picker or drop them into the composer. Outgoing mail includes HTML and plain-text versions.
 - **Save draft** (`Ctrl+S`) closes the composer and saves the message, including formatting, on this computer. **Send** (`Ctrl+Enter`) sends the message. Closing the composer after editing prompts you to save or discard your changes. Open saved messages with **Local drafts** at the bottom of the account sidebar. Attachments are referenced by their original paths, so keep the files in place until you send the message.
 - Forwarding includes the message text and regular attachments. Mail downloads missing attachment files over IMAP before opening the composer.
 - After SMTP accepts a message, Mail attempts to save an IMAP copy in **Sent**. If the copy fails, the status bar confirms that the message was sent and reports the missing copy.

@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <MailReleaseBuild Condition="'$(MailReleaseBuild)' == ''">0</MailReleaseBuild>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>

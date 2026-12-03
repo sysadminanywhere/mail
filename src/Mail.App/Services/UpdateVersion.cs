@@ -10,7 +10,7 @@ public readonly record struct UpdateVersion(Version Version, int Build) : ICompa
 
     public static UpdateVersion Current { get; } = ReadCurrent();
 
-    public string DisplayName => Build is 0 or StableBuild ? Version.ToString() : $"{Version}{BuildSeparator}{Build}";
+    public string DisplayName => Version.ToString();
 
     public int CompareTo(UpdateVersion other)
     {
