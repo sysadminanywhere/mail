@@ -188,25 +188,26 @@ internal static class Program
 
     private static async Task CheckUpdatesAsync()
     {
-        const string filename = "Mail-0.1.1-win-x64-setup.exe";
+        const string filename = "Mail-0.2.0-win-x64-setup.exe";
         const string suffix = "win-x64-setup.exe";
         const string assetListing = """
             [
               {"tag_name":"v9.0.0","draft":true,"assets":[]},
-              {"tag_name":"v0.1.1-main.17","assets":[{"name":"Mail-0.1.1-osx-arm64.pkg","state":"uploaded","size":4,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]},
-              {"tag_name":"v0.1.1-main.15","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":null}]},
-              {"tag_name":"v0.1.1-main.8","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]},
-              {"tag_name":"v0.1.1-main.12","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]}
+              {"tag_name":"v0.3.0","assets":[{"name":"Mail-0.3.0-osx-arm64.pkg","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]},
+              {"tag_name":"v0.4.0","assets":[{"name":"Mail-0.4.0-win-x64-setup.exe","state":"uploaded","size":4,"digest":null}]},
+              {"tag_name":"v0.5.0-preview.1","assets":[{"name":"Mail-0.5.0-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]},
+              {"tag_name":"v0.1.1","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]},
+              {"tag_name":"v0.2.0","assets":[{"name":"Mail-0.2.0-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]}
             ]
             """;
         byte[] contents = [3, 5, 7, 9];
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(contents));
 
-        Check(UpdateVersion.TryParseTag("v0.1.1-main.8", out var older));
-        Check(UpdateVersion.TryParseTag("v0.1.1-main.12", out var newer) && newer.CompareTo(older) > 0);
-        Check(UpdateVersion.TryParseTag("v0.1.1", out var stable) && stable.CompareTo(newer) > 0);
-        Check(older.DisplayName == "0.1.1" && newer.DisplayName == "0.1.1" && stable.DisplayName == "0.1.1");
-        Check(!UpdateVersion.TryParseTag("v0.1.1-main.012", out _) && !UpdateVersion.TryParseTag("v0.1", out _));
+        Check(UpdateVersion.TryParseTag("v0.1.0", out var older));
+        Check(UpdateVersion.TryParseTag("v0.2.0", out var newer) && newer.CompareTo(older) > 0);
+        Check(older.DisplayName == "0.1.0" && newer.DisplayName == "0.2.0");
+        Check(!UpdateVersion.TryParseTag("v0.2.0+42", out _) && !UpdateVersion.TryParseTag("v0.2.0.42", out _) &&
+            !UpdateVersion.TryParseTag("v0.2", out _));
 
         var corrupt = false;
         var unsafeRedirect = false;
@@ -234,7 +235,7 @@ internal static class Program
         })));
         var update = await updates.CheckAsync(older, suffix, CancellationToken.None);
         Check(update is not null && update.Version == newer && update.FileName == filename);
-        Check(await updates.CheckAsync(stable, suffix, CancellationToken.None) is null);
+        Check(await updates.CheckAsync(newer, suffix, CancellationToken.None) is null);
 
         var installer = await updates.DownloadAsync(update!, null, CancellationToken.None);
         try

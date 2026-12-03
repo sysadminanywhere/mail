@@ -21,7 +21,7 @@ The installers include the .NET runtime. The Linux package declares the desktop,
 
 Mail checks GitHub Releases at startup and shows an in-app notification when a newer compatible installer is available. You can also use **Settings → Updates → Check for updates**. Select **Download and install** to download the installer and verify the SHA-256 checksum published by GitHub before opening it. Follow the installer prompts and restart Mail after installation. On Linux, if your desktop has no package installer associated with Debian packages, open the installer folder and install the downloaded package with `sudo apt install /absolute/path/to/package.deb`.
 
-Automatic `main` builds update in build-number order. A manually tagged release takes precedence over `main` builds with the same application version. A higher application version takes precedence over either kind of build.
+Mail offers an update when a release has a higher application version, for example when upgrading from `0.1.0` to `0.2.0`.
 
 ## Run in Visual Studio
 
@@ -40,7 +40,7 @@ dotnet run --project src/Mail.App
 
 ## Builds and releases
 
-Every push to `main` builds and checks the four installers. Once all packaging jobs pass, GitHub Actions publishes them together under a tag such as `v0.2.0-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the tag and uploads any missing installers. A manually pushed tag matching `v<version>` also publishes a release.
+Every push to the default branch builds and checks the four installers. Once all packaging jobs pass, GitHub Actions publishes a new application version under its release tag, such as `v0.2.0`. Each tag identifies the commit used to build the published installers. Rerunning that commit can upload missing installers. Increase the application version to publish another release. A manually pushed tag matching `v<version>` also publishes a release.
 
 The application version appears in **Settings** and comes from the `Version` property in [Mail.App.csproj](src/Mail.App/Mail.App.csproj). The Windows job also checks a clean install and an in-place upgrade from 0.1.0.
 

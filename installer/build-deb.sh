@@ -4,14 +4,7 @@ set -euo pipefail
 publish_dir="$1"
 version="$2"
 output_dir="$3"
-release_build="$4"
-
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-package_version="$version"
-if [[ "$release_build" != stable ]]; then
-    [[ "$release_build" =~ ^[1-9][0-9]*$ ]]
-    package_version="$version~main.$release_build"
-fi
 test -x "$publish_dir/Mail.App"
 test -f "$publish_dir/LICENSE"
 
@@ -26,7 +19,7 @@ ln -s ../lib/mail-desktop/Mail.App "$stage/usr/bin/mail-desktop"
 
 cat > "$stage/DEBIAN/control" <<EOF
 Package: mail-desktop
-Version: $package_version
+Version: $version
 Architecture: amd64
 Maintainer: SysadminAnywhere
 Section: mail
@@ -53,7 +46,7 @@ mkdir -p "$output_dir"
 package="$output_dir/Mail-$version-linux-x64.deb"
 dpkg-deb --root-owner-group --build "$stage" "$package"
 test "$(dpkg-deb -f "$package" Architecture)" = amd64
-test "$(dpkg-deb -f "$package" Version)" = "$package_version"
+test "$(dpkg-deb -f "$package" Version)" = "$version"
 dpkg-deb -x "$package" "$stage/check"
 test -x "$stage/check/usr/bin/mail-desktop"
 test -f "$stage/check/usr/share/applications/mail-desktop.desktop"

@@ -32,9 +32,7 @@ jobs:
         run: dotnet run --project tests/Mail.SmokeTests/Mail.SmokeTests.csproj --configuration Release
 
       - name: Publish portable distribution
-        run: |
-          $releaseBuild = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'stable' } else { $env:GITHUB_RUN_NUMBER }
-          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/mail-win-x64 "-p:MailReleaseBuild=$releaseBuild"
+        run: dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/mail-win-x64
 
       - name: Include license
         run: Copy-Item -LiteralPath LICENSE -Destination artifacts/mail-win-x64/
@@ -43,8 +41,10 @@ jobs:
         id: version
         run: |
           $productVersion = (Get-Item -LiteralPath artifacts/mail-win-x64/Mail.App.exe).VersionInfo.ProductVersion
-          if ([string]::IsNullOrWhiteSpace($productVersion)) { throw 'Mail.App.exe is missing its product version.' }
-          "value=$($productVersion.Split('+', 2)[0])" >> $env:GITHUB_OUTPUT
+          if ($productVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw "Unexpected Mail.App.exe product version: $productVersion"
+          }
+          "value=$productVersion" >> $env:GITHUB_OUTPUT
 
       - name: Build Windows installer
         env:
@@ -127,6 +127,7 @@ jobs:
         shell: bash
         env:
           MAIL_RUNTIME: ${{ matrix.runtime }}
+          MAIL_VERSION: ${{ steps.version.outputs.value }}
         run: |
           root="artifacts/mail-$MAIL_RUNTIME"
           output="$root"
@@ -134,9 +135,7 @@ jobs:
             app="$root/Mail.app"
             output="$app/Contents/MacOS"
           fi
-          release_build="$GITHUB_RUN_NUMBER"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release_build=stable; fi
-          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime "$MAIL_RUNTIME" --self-contained true --output "$output" "-p:MailReleaseBuild=$release_build"
+          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime "$MAIL_RUNTIME" --self-contained true --output "$output"
           if [[ "$MAIL_RUNTIME" == osx-* ]]; then
             cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -176,9 +175,7 @@ jobs:
           MAIL_VERSION: ${{ steps.version.outputs.value }}
         run: |
           mkdir -p artifacts/installer
-          release_build="$GITHUB_RUN_NUMBER"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release_build=stable; fi
-          bash installer/build-deb.sh artifacts/mail-linux-x64 "$MAIL_VERSION" artifacts/installer "$release_build"
+          bash installer/build-deb.sh artifacts/mail-linux-x64 "$MAIL_VERSION" artifacts/installer
 
       - name: Build macOS installer
         if: runner.os == 'macOS'
@@ -211,6 +208,9 @@ jobs:
     if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted)
     needs: [windows-x64, unix-desktop]
     runs-on: ubuntu-24.04
+    concurrency:
+      group: desktop-release-${{ needs.windows-x64.outputs.version }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -229,21 +229,27 @@ jobs:
           MAIL_VERSION: ${{ needs.windows-x64.outputs.version }}
         run: |
           release_title="Mail $MAIL_VERSION"
+          release_tag="v$MAIL_VERSION"
+          create_options=(--target "$GITHUB_SHA")
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            release_tag="$GITHUB_REF_NAME"
+            if [[ "$GITHUB_REF_NAME" != "$release_tag" ]]; then
+              echo "Release tag $GITHUB_REF_NAME must match application version $release_tag." >&2
+              exit 1
+            fi
             create_options=(--verify-tag)
-            if [[ "$release_tag" != "v$MAIL_VERSION" ]]; then
-              echo "Release tag $release_tag must match application version v$MAIL_VERSION." >&2
-              exit 1
+          fi
+
+          tag_commit="$(gh api "repos/$GH_REPO/commits/$release_tag" --jq .sha 2>/dev/null)" || tag_commit=""
+          if [[ -n "$tag_commit" ]]; then
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+                echo "::error::$release_tag no longer points to the commit that was built."
+                exit 1
+              fi
+              echo "$release_tag already identifies $tag_commit. Bump the application version to publish a new release."
+              exit 0
             fi
-          else
-            release_tag="v$MAIL_VERSION-main.$GITHUB_RUN_NUMBER"
-            create_options=(--target "$GITHUB_SHA")
-            if tag_commit="$(gh api "repos/$GH_REPO/commits/$release_tag" --jq .sha 2>/dev/null)" &&
-               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-              echo "Existing tag $release_tag points to $tag_commit instead of $GITHUB_SHA." >&2
-              exit 1
-            fi
+            create_options=(--verify-tag)
           fi
 
           installers=(
@@ -266,6 +272,10 @@ jobs:
           fi
 
           if assets="$(gh release view "$release_tag" --json assets --jq '.assets[].name' 2>/dev/null)"; then
+            if [[ -z "$tag_commit" ]]; then
+              echo "::error::Could not verify the commit for existing release $release_tag."
+              exit 1
+            fi
             for installer in "${installers[@]}"; do
               if ! grep -Fxq "${installer##*/}" <<< "$assets"; then
                 gh release upload "$release_tag" "$installer"
