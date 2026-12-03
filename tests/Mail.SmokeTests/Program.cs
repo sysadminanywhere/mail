@@ -138,6 +138,7 @@ internal static class Program
         Check(!vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
         Console.WriteLine("Folder actions reflect the selection, account state, and sync.");
         CheckImages();
+        CheckUpdatesAsync().GetAwaiter().GetResult();
         var other = new MailAccount { Id = Guid.NewGuid() };
         store.SaveAccountAsync(other).GetAwaiter().GetResult();
         var keep = store.SaveFolderAsync(new MailFolder { AccountId = other.Id, FullName = "INBOX" }).GetAwaiter().GetResult();
@@ -149,6 +150,92 @@ internal static class Program
         CheckStartTls(store).GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
+    }
+
+    private static async Task CheckUpdatesAsync()
+    {
+        const string filename = "Mail-0.1.1-win-x64-setup.exe";
+        const string suffix = "win-x64-setup.exe";
+        const string assetListing = """
+            [
+              {"tag_name":"v9.0.0","draft":true,"assets":[]},
+              {"tag_name":"v0.1.1-main.17","assets":[{"name":"Mail-0.1.1-osx-arm64.pkg","state":"uploaded","size":4,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]},
+              {"tag_name":"v0.1.1-main.15","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":null}]},
+              {"tag_name":"v0.1.1-main.8","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]},
+              {"tag_name":"v0.1.1-main.12","assets":[{"name":"Mail-0.1.1-win-x64-setup.exe","state":"uploaded","size":4,"digest":"sha256:DIGEST"}]}
+            ]
+            """;
+        byte[] contents = [3, 5, 7, 9];
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(contents));
+
+        Check(UpdateVersion.TryParseTag("v0.1.1-main.8", out var older));
+        Check(UpdateVersion.TryParseTag("v0.1.1-main.12", out var newer) && newer.CompareTo(older) > 0);
+        Check(UpdateVersion.TryParseTag("v0.1.1", out var stable) && stable.CompareTo(newer) > 0);
+        Check(!UpdateVersion.TryParseTag("v0.1.1-main.012", out _) && !UpdateVersion.TryParseTag("v0.1", out _));
+
+        var corrupt = false;
+        var unsafeRedirect = false;
+        using var updates = new ReleaseUpdates(new HttpClient(new UpdateHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(assetListing.Replace("DIGEST", digest), System.Text.Encoding.UTF8, "application/json"),
+                };
+
+            if (request.RequestUri.Host == "github.com")
+                return new HttpResponseMessage(HttpStatusCode.Found)
+                {
+                    Headers = { Location = new Uri(unsafeRedirect
+                        ? "https://example.test/untrusted"
+                        : "https://release-assets.githubusercontent.com/installer") },
+                };
+
+            Check(request.RequestUri.Host == "release-assets.githubusercontent.com");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(corrupt ? [1, 2, 3, 4] : contents),
+            };
+        })));
+        var update = await updates.CheckAsync(older, suffix, CancellationToken.None);
+        Check(update is not null && update.Version == newer && update.FileName == filename);
+        Check(await updates.CheckAsync(stable, suffix, CancellationToken.None) is null);
+
+        var installer = await updates.DownloadAsync(update!, null, CancellationToken.None);
+        try
+        {
+            Check(File.ReadAllBytes(installer.FullName).SequenceEqual(contents));
+        }
+        finally
+        {
+            installer.Delete();
+            installer.Directory!.Delete();
+        }
+
+        corrupt = true;
+        await ExpectRejectedDownload();
+        unsafeRedirect = true;
+        await ExpectRejectedDownload();
+        Console.WriteLine("Update selection, download integrity and redirect validation passed.");
+
+        async Task ExpectRejectedDownload()
+        {
+            try
+            {
+                await updates.DownloadAsync(update!, null, CancellationToken.None);
+                throw new Exception("An invalid update was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+                // Invalid content or an untrusted redirect must never reach the installer launcher.
+            }
+        }
+    }
+
+    private sealed class UpdateHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     private static async Task CheckBodySearch(SqliteMailStore store, MailAccount account, MailFolder inbox)

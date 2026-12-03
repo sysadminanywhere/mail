@@ -1,4 +1,4 @@
-<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.SettingsWindow" Title="{loc:Loc Settings}" Width="640" Height="450" MinWidth="540" MinHeight="390" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:views="using:Mail.App.Views">
+<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.SettingsWindow" Title="{loc:Loc Settings}" Width="640" Height="530" MinWidth="540" MinHeight="390" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:converters="using:Avalonia.Data.Converters">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -43,6 +43,25 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <Border x:Name="UpdatesPanel" Margin="0,12,0,0" Classes="paper" Padding="16">
+                    <StackPanel Spacing="8">
+                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc UpdatesTitle}" />
+                        <TextBlock Foreground="{DynamicResource MailMuted}" TextWrapping="Wrap" Text="{Binding Status}"
+                                   IsVisible="{Binding Status, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding DownloadProgress}" IsVisible="{Binding IsDownloading}" />
+                        <TextBlock Text="{Binding InstallerPath}" TextWrapping="Wrap" FontSize="11"
+                                   Foreground="{DynamicResource MailMuted}" IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                        <WrapPanel>
+                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding CheckCommand}" Content="{loc:Loc UpdatesCheck}" />
+                            <Button Classes="primary" Margin="0,0,8,4" Command="{Binding InstallCommand}" Content="{loc:Loc UpdatesInstall}"
+                                    IsVisible="{Binding AvailableUpdate, Converter={x:Static converters:ObjectConverters.IsNotNull}}" />
+                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding InstallCancelCommand}" Content="{loc:Loc Cancel}"
+                                    IsVisible="{Binding IsDownloading}" />
+                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding OpenInstallerFolderCommand}" Content="{loc:Loc UpdatesOpenFolder}"
+                                    IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
         <Border Classes="actionBar" Grid.Row="2">
@@ -53,7 +72,7 @@
                     <TextBlock Foreground="{DynamicResource MailMuted}">
                         <Run Text="{loc:Loc AppVersion}" />
                         <Run Text=" " />
-                        <Run Text="{x:Static views:SettingsWindow.AppVersion}" />
+                        <Run Text="{Binding DataContext.CurrentVersion, ElementName=UpdatesPanel}" />
                     </TextBlock>
                 </StackPanel>
             </DockPanel>

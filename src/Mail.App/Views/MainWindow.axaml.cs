@@ -9,7 +9,7 @@ public partial class MainWindow : Window
 {
     public MainWindow() => InitializeComponent();
 
-    public MainWindow(MainViewModel viewModel) : this()
+    public MainWindow(MainViewModel viewModel, UpdateViewModel? updates = null) : this()
     {
         DataContext = viewModel;
         var notifications = new WindowNotificationManager(this) { Position = NotificationPosition.BottomRight };
@@ -30,6 +30,14 @@ public partial class MainWindow : Window
             loc.LanguageChanged -= OnLanguageChanged;
         };
         Opened += async (_, _) => await viewModel.InitializeAsync();
+        if (updates is not null)
+        {
+            Opened += async (_, _) =>
+            {
+                if (await updates.CheckOnStartupAsync() is { } update && IsVisible)
+                    notifications.Show(new Notification(loc["UpdatesTitle"], loc.Format("UpdatesAvailableHint", update.Version.DisplayName)));
+            };
+        }
         UpdateTitle();
 
         void OnLanguageChanged(object? sender, EventArgs args) => UpdateTitle();

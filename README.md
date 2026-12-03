@@ -17,6 +17,12 @@ Download the installer for your platform from [GitHub Releases](https://github.c
 
 The installers include the .NET runtime. The Linux package declares the desktop, HTML rendering, and password-tool dependencies. The Linux session needs a running Secret Service provider, such as GNOME Keyring or KWallet. The macOS application has an ad hoc signature and the installer is unsigned and unnotarized. Gatekeeper may block opening a downloaded package.
 
+## Update Mail
+
+Mail checks GitHub Releases at startup and shows an in-app notification when a newer compatible installer is available. You can also use **Settings → Updates → Check for updates**. Select **Download and install** to download the installer and verify the SHA-256 checksum published by GitHub before opening it. Follow the installer prompts and restart Mail after installation. On Linux, if your desktop has no package installer associated with Debian packages, open the installer folder and install the downloaded package with `sudo apt install /absolute/path/to/package.deb`.
+
+Automatic `main` builds update in build-number order. A manually tagged release takes precedence over `main` builds with the same application version. A higher application version takes precedence over either kind of build.
+
 ## Run in Visual Studio
 
 1. Open **`Mail.sln`** through **File → Open → Project/Solution**.

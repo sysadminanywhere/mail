@@ -17,6 +17,7 @@
 
   <PropertyGroup>
     <Version>0.1.1</Version>
+    <MailReleaseBuild Condition="'$(MailReleaseBuild)' == ''">0</MailReleaseBuild>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Mail.ico</ApplicationIcon>
@@ -24,5 +25,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="MailReleaseBuild" Value="$(MailReleaseBuild)" />
+  </ItemGroup>
 
 </Project>

@@ -219,4 +219,20 @@
   <data name="SortSenderDesc" xml:space="preserve"><value>Отправитель Я–А</value></data>
   <data name="SortSubjectAsc" xml:space="preserve"><value>Тема А–Я</value></data>
   <data name="SortSubjectDesc" xml:space="preserve"><value>Тема Я–А</value></data>
+  <data name="UpdatesTitle" xml:space="preserve"><value>Обновления</value></data>
+  <data name="UpdatesCheck" xml:space="preserve"><value>Проверить обновления</value></data>
+  <data name="UpdatesChecking" xml:space="preserve"><value>Проверяем обновления…</value></data>
+  <data name="UpdatesCurrent" xml:space="preserve"><value>У вас последняя доступная версия.</value></data>
+  <data name="UpdatesAvailable" xml:space="preserve"><value>Доступна версия {0}.</value></data>
+  <data name="UpdatesAvailableHint" xml:space="preserve"><value>Версия {0} доступна в разделе «Настройки → Обновления».</value></data>
+  <data name="UpdatesUnsupported" xml:space="preserve"><value>Для этой платформы обновления недоступны.</value></data>
+  <data name="UpdatesCheckFailed" xml:space="preserve"><value>Не удалось проверить обновления. Попробуйте позже.</value></data>
+  <data name="UpdatesInstall" xml:space="preserve"><value>Скачать и установить</value></data>
+  <data name="UpdatesInstallConfirm" xml:space="preserve"><value>Скачать версию {0} и открыть системный установщик?</value></data>
+  <data name="UpdatesDownloading" xml:space="preserve"><value>Скачиваем и проверяем установщик…</value></data>
+  <data name="UpdatesCanceled" xml:space="preserve"><value>Загрузка отменена.</value></data>
+  <data name="UpdatesDownloadFailed" xml:space="preserve"><value>Не удалось скачать или проверить установщик. Попробуйте ещё раз.</value></data>
+  <data name="UpdatesInstallerOpened" xml:space="preserve"><value>Установщик открыт. Следуйте его инструкциям и перезапустите Mail после установки.</value></data>
+  <data name="UpdatesOpenManually" xml:space="preserve"><value>Установщик скачан. Откройте его из папки или через менеджер пакетов.</value></data>
+  <data name="UpdatesOpenFolder" xml:space="preserve"><value>Открыть папку установщика</value></data>
 </root>

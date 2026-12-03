@@ -32,7 +32,9 @@ jobs:
         run: dotnet run --project tests/Mail.SmokeTests/Mail.SmokeTests.csproj --configuration Release
 
       - name: Publish portable distribution
-        run: dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/mail-win-x64
+        run: |
+          $releaseBuild = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'stable' } else { $env:GITHUB_RUN_NUMBER }
+          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/mail-win-x64 "-p:MailReleaseBuild=$releaseBuild"
 
       - name: Include license
         run: Copy-Item -LiteralPath LICENSE -Destination artifacts/mail-win-x64/
@@ -72,14 +74,16 @@ jobs:
           name: Mail-${{ steps.version.outputs.value }}-win-x64-${{ github.sha }}
           path: artifacts/mail-win-x64/
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
-          name: Mail-${{ steps.version.outputs.value }}-win-x64-setup-${{ github.sha }}
+          name: Mail-installer-win-x64
           path: artifacts/installer/*.exe
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
   unix-desktop:
@@ -130,7 +134,9 @@ jobs:
             app="$root/Mail.app"
             output="$app/Contents/MacOS"
           fi
-          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime "$MAIL_RUNTIME" --self-contained true --output "$output"
+          release_build="$GITHUB_RUN_NUMBER"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release_build=stable; fi
+          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime "$MAIL_RUNTIME" --self-contained true --output "$output" "-p:MailReleaseBuild=$release_build"
           if [[ "$MAIL_RUNTIME" == osx-* ]]; then
             cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -160,6 +166,7 @@ jobs:
           name: Mail-${{ matrix.runtime }}-${{ github.sha }}
           path: artifacts/mail-${{ matrix.runtime }}.tar.gz
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
       - name: Build Linux installer
@@ -169,7 +176,9 @@ jobs:
           MAIL_VERSION: ${{ steps.version.outputs.value }}
         run: |
           mkdir -p artifacts/installer
-          bash installer/build-deb.sh artifacts/mail-linux-x64 "$MAIL_VERSION" artifacts/installer
+          release_build="$GITHUB_RUN_NUMBER"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release_build=stable; fi
+          bash installer/build-deb.sh artifacts/mail-linux-x64 "$MAIL_VERSION" artifacts/installer "$release_build"
 
       - name: Build macOS installer
         if: runner.os == 'macOS'
@@ -194,6 +203,7 @@ jobs:
             artifacts/installer/*.deb
             artifacts/installer/*.pkg
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
   release-installers:
@@ -243,9 +253,18 @@ jobs:
             "release-installers/Mail-$MAIL_VERSION-osx-arm64.pkg"
             "release-installers/Mail-$MAIL_VERSION-osx-x64.pkg"
           )
+          missing=0
           for installer in "${installers[@]}"; do
-            test -s "$installer"
+            if [[ ! -s "$installer" ]]; then
+              echo "::error::Missing or empty installer: $installer"
+              missing=1
+            fi
           done
+          if (( missing )); then
+            echo "Downloaded files:"
+            find release-installers -type f -print | sort
+            exit 1
+          fi
 
           if assets="$(gh release view "$release_tag" --json assets --jq '.assets[].name' 2>/dev/null)"; then
             for installer in "${installers[@]}"; do

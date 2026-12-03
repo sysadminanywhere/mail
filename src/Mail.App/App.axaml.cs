@@ -45,6 +45,10 @@ public partial class App : Application
                 services.AddSingleton<IAccountEditorService, AccountEditorService>();
                 services.AddSingleton<IComposeService, ComposeService>();
 
+                services.AddSingleton(_ => new ReleaseUpdates(new HttpClient(
+                    new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(25) }));
+                services.AddSingleton<UpdateViewModel>();
+
                 services.AddSingleton<MainViewModel>();
                 services.AddSingleton<MainWindow>();
 
