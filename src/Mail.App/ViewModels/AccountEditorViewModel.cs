@@ -99,7 +99,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     private bool checkMailPeriodically = true;
 
     [ObservableProperty]
-    private int checkMailIntervalMinutes = 10;
+    private decimal? checkMailIntervalMinutes = 10;
 
     [ObservableProperty]
     private bool useImapIdle = true;
@@ -444,7 +444,8 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         account.SignatureRtf = SignatureRtf;
         account.CheckMailOnStartup = CheckMailOnStartup;
         account.CheckMailPeriodically = CheckMailPeriodically;
-        account.CheckMailIntervalMinutes = Math.Clamp(CheckMailIntervalMinutes, 1, 1440);
+        var interval = CheckMailIntervalMinutes ?? _original?.CheckMailIntervalMinutes ?? 10;
+        account.CheckMailIntervalMinutes = (int)Math.Round(Math.Clamp(interval, 1, 1440));
         account.UseImapIdle = UseImapIdle;
         if (UseMicrosoftOAuth && Guid.TryParse(MicrosoftClientId.Trim(), out var clientId) && clientId != Guid.Empty)
             account.MicrosoftClientId = clientId;

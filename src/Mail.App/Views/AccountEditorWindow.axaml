@@ -61,8 +61,9 @@
                 <TextBlock Margin="0,18,0,4" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc MailChecking}" />
                 <CheckBox Content="{loc:Loc CheckMailOnStartup}" IsChecked="{Binding CheckMailOnStartup, Mode=TwoWay}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <CheckBox Content="{loc:Loc CheckMailPeriodically}" IsChecked="{Binding CheckMailPeriodically, Mode=TwoWay}" />
-                    <NumericUpDown Width="86" Minimum="1" Maximum="1440" Increment="1" FormatString="0"
+                    <CheckBox VerticalAlignment="Center" Content="{loc:Loc CheckMailPeriodically}" IsChecked="{Binding CheckMailPeriodically, Mode=TwoWay}" />
+                    <NumericUpDown Width="72" VerticalAlignment="Center" Minimum="1" Maximum="1440"
+                                   FormatString="0" ShowButtonSpinner="False"
                                    AutomationProperties.Name="{loc:Loc CheckMailInterval}"
                                    IsEnabled="{Binding CheckMailPeriodically}" Value="{Binding CheckMailIntervalMinutes, Mode=TwoWay}" />
                     <TextBlock VerticalAlignment="Center" Text="{loc:Loc CheckMailMinutes}" />
