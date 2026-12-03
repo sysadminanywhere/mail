@@ -188,6 +188,7 @@
   <data name="FormatNumbering" xml:space="preserve"><value>Нумерованный список</value></data>
   <data name="FormatUnderline" xml:space="preserve"><value>Подчёркнутый</value></data>
   <data name="NewMailNotification" xml:space="preserve"><value>Новых непрочитанных писем: {0}</value></data>
+  <data name="UnreadInboxBadge" xml:space="preserve"><value>Непрочитанных входящих писем: {0}</value></data>
   <data name="UnreadInboxCount" xml:space="preserve"><value>Непрочитанных во входящих: {0}</value></data>
   <data name="AlwaysShowRemoteImages" xml:space="preserve"><value>Всегда показывать от этого отправителя</value></data>
   <data name="BlockRemoteImageSender" xml:space="preserve"><value>Блокировать изображения от этого отправителя</value></data>

@@ -188,6 +188,7 @@ Subject: {2}</value></data>
   <data name="FormatNumbering" xml:space="preserve"><value>Numbered list</value></data>
   <data name="FormatUnderline" xml:space="preserve"><value>Underline</value></data>
   <data name="NewMailNotification" xml:space="preserve"><value>New unread mail: {0}</value></data>
+  <data name="UnreadInboxBadge" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
   <data name="UnreadInboxCount" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
   <data name="AlwaysShowRemoteImages" xml:space="preserve"><value>Always show from this sender</value></data>
   <data name="BlockRemoteImageSender" xml:space="preserve"><value>Block images from this sender</value></data>
