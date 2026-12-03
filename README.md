@@ -1,6 +1,21 @@
 # Mail
 
-A desktop email client for Windows, macOS, and Linux built with .NET 10 and Avalonia. It supports multiple accounts and a unified **All Inboxes** view.
+Mail is a desktop email client for Windows, macOS, and Linux, built with .NET 10 and Avalonia. Use one inbox for multiple IMAP accounts, compose and send through SMTP, and search mail cached on your computer.
+
+![Mail on Windows showing the unified inbox, sort and filter controls, and an HTML message in the reading pane](docs/mail-screenshot.png)
+
+## Install
+
+Download the installer for your platform from [GitHub Releases](https://github.com/sysadminanywhere/mail/releases). Portable builds are available under **Actions → Desktop distribution → Artifacts**.
+
+| Platform | Installer | Installation |
+| --- | --- | --- |
+| Windows x64 | `Mail-<version>-win-x64-setup.exe` | Run the installer for the current Windows user. HTML mail uses the Microsoft Edge WebView2 Runtime. |
+| macOS Apple Silicon | `Mail-<version>-osx-arm64.pkg` | Open the package to install Mail in `/Applications`. |
+| macOS Intel | `Mail-<version>-osx-x64.pkg` | Open the package to install Mail in `/Applications`. |
+| Linux x64 | `Mail-<version>-linux-x64.deb` | On Ubuntu 24.04 or a compatible Debian-based system, run `sudo apt install ./Mail-<version>-linux-x64.deb`. |
+
+The installers include the .NET runtime. The Linux package declares the desktop, HTML rendering, and password-tool dependencies. The Linux session needs a running Secret Service provider, such as GNOME Keyring or KWallet. The macOS application has an ad hoc signature and the installer is unsigned and unnotarized. Gatekeeper may block opening a downloaded package.
 
 ## Run in Visual Studio
 
@@ -17,22 +32,13 @@ dotnet build Mail.sln
 dotnet run --project src/Mail.App
 ```
 
-## Desktop downloads
+## Builds and releases
 
-Every push to `main` builds four installers. Once all four package jobs pass, GitHub Actions publishes them together in **Releases** under an automatic tag such as `v0.1.1-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the original tag and uploads any missing installers. A manually pushed tag matching `v<version>` still publishes a versioned release. Installers and portable builds are also available under **Actions → Desktop distribution → Artifacts**.
+Every push to `main` builds and checks the four installers. Once all packaging jobs pass, GitHub Actions publishes them together under a tag such as `v0.1.1-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the tag and uploads any missing installers. A manually pushed tag matching `v<version>` also publishes a release.
 
-| Platform | Installer | Installation |
-| --- | --- | --- |
-| Windows x64 | `Mail-<version>-win-x64-setup.exe` | Run the installer for the current Windows user. HTML mail uses the Microsoft Edge WebView2 Runtime. |
-| macOS Apple Silicon | `Mail-<version>-osx-arm64.pkg` | Open the package to install Mail in `/Applications`. |
-| macOS Intel | `Mail-<version>-osx-x64.pkg` | Open the package to install Mail in `/Applications`. |
-| Linux x64 | `Mail-<version>-linux-x64.deb` | On Ubuntu 24.04 or a compatible Debian-based system, run `sudo apt install ./Mail-<version>-linux-x64.deb`. |
+The application version appears in **Settings** and comes from the `Version` property in [Mail.App.csproj](src/Mail.App/Mail.App.csproj). The Windows job also checks a clean install and an in-place upgrade from 0.1.0.
 
-The installers include the .NET runtime. The Linux package declares the desktop, HTML rendering, and password-tool dependencies. The Linux session needs a running Secret Service provider, such as GNOME Keyring or KWallet. The macOS application has an ad hoc signature and the installer is unsigned and unnotarized. Gatekeeper may block opening a downloaded package.
-
-The application version appears in **Settings** and is set by the `Version` property in `src/Mail.App/Mail.App.csproj`.
-
-The distribution workflow runs regression checks on all three platforms. The Windows job also checks a clean install and an in-place upgrade from 0.1.0. To run the regression checks locally, use `dotnet run --project tests/Mail.SmokeTests -c Release`.
+Run the regression checks locally with `dotnet run --project tests/Mail.SmokeTests -c Release`.
 
 ## Solution structure
 
@@ -64,9 +70,9 @@ IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the se
 
 ## Compose and send
 
-- Expand **Cc and Bcc** to add more recipients. Separate multiple addresses with commas or semicolons.
-- Use the formatting toolbar for bold, italic, underlined text, and bulleted or numbered lists. Drafts retain formatting. Outgoing email includes HTML and plain-text versions.
-- **Save draft** closes the composer and saves the message on this computer. Closing the composer after editing prompts you to save or discard your changes. Open saved messages with **Local drafts** at the bottom of the account sidebar. Attachments are referenced by their original paths, so keep the files in place until you send the message.
+- **Cc** and **Bcc** open separate recipient fields. Separate multiple addresses with commas or semicolons.
+- Format text with bold, italics, underlining, bulleted or numbered lists, and links. Attach files with the picker or drop them into the composer. Outgoing mail includes HTML and plain-text versions.
+- **Save draft** (`Ctrl+S`) closes the composer and saves the message, including formatting, on this computer. **Send** (`Ctrl+Enter`) sends the message. Closing the composer after editing prompts you to save or discard your changes. Open saved messages with **Local drafts** at the bottom of the account sidebar. Attachments are referenced by their original paths, so keep the files in place until you send the message.
 - Forwarding includes the message text and regular attachments. Mail downloads missing attachment files over IMAP before opening the composer.
 - After SMTP accepts a message, Mail attempts to save an IMAP copy in **Sent**. If the copy fails, the status bar confirms that the message was sent and reports the missing copy.
 
@@ -78,8 +84,8 @@ IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the se
 - You can open individual attachments, save them one at a time, or save them all to a folder. When saving all attachments, Mail adds a numeric suffix to files with duplicate names.
 - HTML messages retain the sender's formatting, including tables and embedded images. Plain-text messages wrap to the width of the reading pane.
 - External images are blocked by default. **Show images** loads supported images, including SVGs, responsive image sources, and common CSS backgrounds, in the open message. **Always show from this sender** saves permission for the sender's address. **Block images from this sender** revokes that permission.
-- The buttons beside **Accounts** create a top-level folder or rename the selected regular folder on the IMAP server. Click an account header to collapse or expand its folders. Mail remembers that state.
-- Filter the message list by unread, flagged, or attachment status. Search and filters can be used together. Case-insensitive search matches subjects, senders, and previews of locally synced messages. It also searches the full text of messages whose bodies have already been downloaded, including HTML-only messages.
+- Use the folder-plus button beside **Accounts** to create a top-level IMAP folder. The pencil renames a selected regular folder. Both actions are unavailable during sync. Click an account header to collapse or expand its folders. Mail remembers that state.
+- Sort by date, sender, or subject in either direction. Mail remembers the sort order and keeps the open message on screen when you change it. Combine sorting with the unread, flagged, and attachment filters or with search. Search covers subjects, senders, and previews, plus the full text of downloaded messages.
 
 ## Sync and notifications
 
