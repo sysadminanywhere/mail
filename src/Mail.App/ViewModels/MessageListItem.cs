@@ -12,6 +12,7 @@ public sealed partial class MessageListItem : ObservableObject
     private static readonly Regex Whitespace = new(@"\s+", RegexOptions.Compiled);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConversationAccessibleLabel))]
     private bool isUnread;
 
     [ObservableProperty]
@@ -34,6 +35,59 @@ public sealed partial class MessageListItem : ObservableObject
 
     public MessageSummary Message { get; }
 
+    internal IReadOnlyList<MessageListItem> Conversation { get; private set; } = [];
+
+    private IReadOnlyList<MessageListItem>? _matchingMembers;
+
+    internal bool HasUnreadMatch => _matchingMembers?.Any(member => member.IsUnread) ?? IsUnread;
+
+    public bool ShowUnread => UnreadCount > 0;
+    public string ConversationBadge => Conversation.Count > 1
+        ? IsUnified && UnreadCount > 0
+            ? string.Format(CultureInfo.CurrentCulture, LocalizationService.Instance["ConversationUnreadCount"],
+                UnreadCount, Conversation.Count)
+            : Conversation.Count.ToString(CultureInfo.CurrentCulture)
+        : string.Empty;
+
+    public string ConversationMessageLabel => $"{DateText} · {SenderText} · {SubjectText}";
+
+    public string FolderLabel => LocalizationService.Instance.GetFolderLabel(Folder);
+
+    public string ConversationAccessibleLabel => IsUnread
+        ? $"{LocalizationService.Instance["Unread"]} · {FolderLabel} · {ConversationMessageLabel}"
+        : $"{FolderLabel} · {ConversationMessageLabel}";
+
+    private int UnreadCount => Conversation.Count == 0
+        ? (IsUnread ? 1 : 0)
+        : Conversation.Count(member => member.IsUnread);
+
+    internal bool ContainsMessage(long id) => Message.Id == id || Conversation.Any(member => member.Message.Id == id);
+
+    internal void SetConversation(IReadOnlyList<MessageListItem> members, IReadOnlyList<MessageListItem> matchingMembers)
+    {
+        Conversation = members;
+        _matchingMembers = matchingMembers;
+        foreach (var member in members)
+        {
+            if (!ReferenceEquals(member, this))
+                member.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(IsUnread))
+                        NotifyConversationUnread();
+                };
+        }
+
+        NotifyConversationUnread();
+    }
+
+    partial void OnIsUnreadChanged(bool value) => NotifyConversationUnread();
+
+    private void NotifyConversationUnread()
+    {
+        OnPropertyChanged(nameof(ShowUnread));
+        OnPropertyChanged(nameof(ConversationBadge));
+    }
+
     public MailAccount Account { get; private set; }
 
     public MailFolder Folder { get; private set; }
@@ -47,6 +101,8 @@ public sealed partial class MessageListItem : ObservableObject
         OnPropertyChanged(nameof(AccountColor));
         OnPropertyChanged(nameof(AccountLabel));
         OnPropertyChanged(nameof(IsJunk));
+        OnPropertyChanged(nameof(FolderLabel));
+        OnPropertyChanged(nameof(ConversationAccessibleLabel));
     }
 
     public bool IsUnified { get; }

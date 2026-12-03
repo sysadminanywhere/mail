@@ -6,8 +6,8 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 
 ## Why Mail?
 
-- **One inbox for all your accounts.** Read incoming mail together or browse each account's folders separately.
-- **Find messages quickly.** Sort by date, sender, or subject. Filter by unread status, flags, or attachments, and search the full text of downloaded messages.
+- **One inbox for all your accounts.** Read incoming mail together or browse each account's folders separately. The unified inbox groups replies into conversations, including synced sent messages. You can turn grouping off in Settings.
+- **Find messages quickly.** Sort by date, sender, or subject. Filter by unread status, flags, or attachments, and search the full text of downloaded messages, including sent replies in unified inbox conversations.
 - **Write formatted emails.** Add links, lists, and attachments, save local drafts, and set a formatted signature for each account.
 - **Control external images.** Mail blocks remote images by default. Allow them for an individual message or a trusted sender.
 - **Keep track of new mail.** See unread counts and get in-app notifications while Mail is running. Use the app in English or Russian with a light or dark theme.

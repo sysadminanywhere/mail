@@ -48,6 +48,7 @@ internal static class Program
         summary.Id = store.UpsertMessageAsync(summary).GetAwaiter().GetResult();
         store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, Text = "Reading this message" }).GetAwaiter().GetResult();
         CheckBodySearch(store, account, folder).GetAwaiter().GetResult();
+        CheckConversations(store, account, folder).GetAwaiter().GetResult();
         var sync = DispatchProxy.Create<IMailService, PartialSync>();
         using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
         var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -155,6 +156,7 @@ internal static class Program
         CheckDraft(store, account);
         CheckSendOutcome(store, account);
         CheckStartTls(store).GetAwaiter().GetResult();
+        CheckImapConversationBackfillAsync(store, account).GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
     }
@@ -178,6 +180,23 @@ internal static class Program
             new MessageSummary { AccountId = account.Id, FolderId = folder.Id, Uid = 1, Subject = "Updated" },
         ]);
         Check((await store.GetMessageAsync(original.Id))?.Subject == "Updated");
+
+        await store.SaveBodyAsync(new MessageBody { MessageId = original.Id, Text = "Existing cached body" });
+        await store.UpdateCachedMessagesAsync(folder.Id, 999, [(1u, true, true, "wrong-generation@example.test")]);
+        Check(await store.GetMessageAsync(original.Id) is { IsRead: false, IsFlagged: false, ThreadReferences: null });
+        await store.UpdateCachedMessagesAsync(folder.Id, 123, [
+            (1u, true, true, "parent@example.test"),
+            (2u, null, null, ""),
+        ]);
+        Check(await store.GetMessageAsync(original.Id) is
+            { Subject: "Updated", IsRead: true, IsFlagged: true, ThreadReferences: "parent@example.test" });
+        Check((await store.GetBodyAsync(original.Id))?.Text == "Existing cached body");
+        Check((await store.GetCachedMessageUidsAsync(folder.Id, missingThreadReferences: true)).Count == 0);
+        Check(await store.GetFolderAsync(folder.Id) is { UnreadCount: 1 });
+
+        await store.UpdateCachedMessagesAsync(folder.Id, 123, [(1u, false, null, "other@example.test")]);
+        Check(await store.GetMessageAsync(original.Id) is
+            { IsRead: false, IsFlagged: true, ThreadReferences: "parent@example.test" });
 
         await store.RefreshFolderCountsAsync(folder.Id);
         await store.PrepareFolderSyncAsync(folder.Id, 456, reset: true);
@@ -434,6 +453,245 @@ internal static class Program
         }
     }
 
+    private static async Task CheckImapConversationBackfillAsync(SqliteMailStore store, MailAccount account)
+    {
+        const string references = "References: <root@example.test>\r\nIn-Reply-To: <parent@example.test>\r\n\r\n";
+        var folder = new MailFolder { AccountId = account.Id, FullName = "INBOX", Role = FolderRole.Inbox };
+        folder.Id = await store.SaveFolderAsync(folder);
+        await store.PrepareFolderSyncAsync(folder.Id, 123, reset: false);
+        folder = (await store.GetFolderAsync(folder.Id))!;
+        var original = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 1, MessageId = "reply@example.test",
+            Subject = "Cached subject", Preview = "Cached preview",
+        };
+        original.Id = await store.UpsertMessageAsync(original);
+        await store.SaveBodyAsync(new MessageBody { MessageId = original.Id, Text = "Cached body" });
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var client = new MailKit.Net.Imap.ImapClient();
+        var fetches = new List<string>();
+        var server = ServeAsync();
+        try
+        {
+            await client.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port,
+                MailKit.Security.SecureSocketOptions.None, timeout.Token);
+            var service = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
+            var sync = typeof(ImapMailService).GetMethod("SyncFolderCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            for (var run = 0; run < 2; run++)
+            {
+                var unread = await (Task<int>)sync.Invoke(service, [account, folder, client.Inbox, null, timeout.Token])!;
+                Check(unread == 0);
+            }
+            await client.DisconnectAsync(true, timeout.Token);
+            await server;
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try
+            {
+                await server;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                // The client may have failed before logging out.
+            }
+        }
+
+        Check(fetches.Count == 2 && fetches[0].Contains("HEADER.FIELDS (", StringComparison.Ordinal) &&
+            fetches[0].Contains("REFERENCES", StringComparison.OrdinalIgnoreCase) &&
+            fetches[0].Contains("IN-REPLY-TO", StringComparison.OrdinalIgnoreCase));
+        Check(fetches[1] == "UID FETCH 1 FLAGS");
+        Check(fetches.All(command => !command.Contains("BODYSTRUCTURE", StringComparison.Ordinal) &&
+            !command.Contains("PREVIEW", StringComparison.Ordinal) &&
+            !command.Contains("BODY.PEEK[TEXT", StringComparison.Ordinal)));
+        Check(await store.GetMessageAsync(original.Id) is
+            { IsRead: true, Subject: "Cached subject", Preview: "Cached preview", ThreadReferences: "root@example.test\nparent@example.test" });
+        Check((await store.GetBodyAsync(original.Id))?.Text == "Cached body");
+        Console.WriteLine("IMAP conversation backfill fetches headers once and preserves cached content.");
+
+        async Task ServeAsync()
+        {
+            using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+            await using var stream = peer.GetStream();
+            using var reader = new StreamReader(stream);
+            await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
+            await writer.WriteLineAsync("* PREAUTH [CAPABILITY IMAP4rev1 UNSELECT] Fixture session");
+            while (await reader.ReadLineAsync(timeout.Token) is { } line)
+            {
+                var separator = line.IndexOf(' ');
+                var tag = line[..separator];
+                var command = line[(separator + 1)..];
+                if (command.StartsWith("LIST ", StringComparison.Ordinal))
+                {
+                    await writer.WriteLineAsync("* LIST (\\HasNoChildren) \"/\" \"INBOX\"");
+                }
+                else if (command.StartsWith("EXAMINE ", StringComparison.Ordinal))
+                {
+                    await writer.WriteLineAsync("* 1 EXISTS");
+                    await writer.WriteLineAsync("* 0 RECENT");
+                    await writer.WriteLineAsync("* OK [UIDVALIDITY 123] Current generation");
+                    await writer.WriteLineAsync("* OK [UIDNEXT 2] Next UID");
+                }
+                else if (command.StartsWith("UID SEARCH ", StringComparison.Ordinal))
+                {
+                    await writer.WriteLineAsync("* SEARCH 1");
+                }
+                else if (command.StartsWith("UID FETCH ", StringComparison.Ordinal))
+                {
+                    fetches.Add(command);
+                    if (command.Contains("HEADER.FIELDS", StringComparison.Ordinal))
+                    {
+                        await writer.WriteLineAsync(
+                            $"* 1 FETCH (UID 1 FLAGS (\\Seen) BODY[HEADER.FIELDS (IN-REPLY-TO REFERENCES)] {{{references.Length}}}");
+                        await writer.WriteAsync(references);
+                        await writer.WriteLineAsync(")");
+                    }
+                    else
+                    {
+                        await writer.WriteLineAsync("* 1 FETCH (UID 1 FLAGS (\\Seen))");
+                    }
+                }
+                else if (command == "LOGOUT")
+                {
+                    await writer.WriteLineAsync("* BYE Fixture finished");
+                }
+                else if (command == "CAPABILITY")
+                {
+                    await writer.WriteLineAsync("* CAPABILITY IMAP4rev1 UNSELECT");
+                }
+                else if (command != "UNSELECT")
+                {
+                    throw new InvalidOperationException($"Unexpected IMAP fixture command: {command}");
+                }
+
+                var response = command.StartsWith("EXAMINE ", StringComparison.Ordinal) ? " [READ-ONLY]" : "";
+                await writer.WriteLineAsync($"{tag} OK{response} Fixture command complete");
+                if (command == "LOGOUT")
+                    return;
+            }
+        }
+    }
+
+    private static async Task CheckConversations(SqliteMailStore store, MailAccount account, MailFolder inbox)
+    {
+        const string parentId = "parent@example.test";
+        var otherAccount = new MailAccount { Id = Guid.NewGuid(), EmailAddress = "other@example.test" };
+        await store.SaveAccountAsync(otherAccount);
+        var otherInbox = new MailFolder { AccountId = otherAccount.Id, FullName = "INBOX", Role = FolderRole.Inbox };
+        otherInbox.Id = await store.SaveFolderAsync(otherInbox);
+        var sent = new MailFolder { AccountId = account.Id, FullName = "Sent", Role = FolderRole.Sent };
+        sent.Id = await store.SaveFolderAsync(sent);
+        var archive = new MailFolder { AccountId = account.Id, FullName = "Conversation archive", Role = FolderRole.Archive };
+        archive.Id = await store.SaveFolderAsync(archive);
+        var date = DateTimeOffset.UtcNow;
+        var parent = await AddMessage(inbox, 101, parentId, "", date, "Parent search phrase");
+        var reply = await AddMessage(inbox, 102, "reply@example.test", "missing@example.test", date.AddMinutes(1));
+        var sentReply = await AddMessage(sent, 103, "sent@example.test", $"{parentId}\nmissing@example.test",
+            date.AddMinutes(2), subject: "Sent reply");
+        var sentOnly = await AddMessage(sent, 106, "sent-only@example.test", "", date.AddMinutes(3), subject: "Sent only");
+        const string sentSearch = "Exclusive outbound phrase";
+        await store.SaveBodyAsync(new MessageBody { MessageId = sentReply, Text = sentSearch });
+        await store.SaveBodyAsync(new MessageBody { MessageId = sentOnly, Text = sentSearch });
+        var unrelated = await AddMessage(inbox, 104, "independent@example.test", null, date);
+        var other = await AddMessage(otherInbox, 105, "other@example.test", parentId, date);
+        foreach (var id in new[] { parent, sentReply, unrelated })
+            await store.SetMessageReadAsync(id, false);
+
+        var missing = await store.GetCachedMessageUidsAsync(inbox.Id, missingThreadReferences: true);
+        Check(missing.Contains(104u) && !missing.Contains(101u));
+        Check((await store.GetMessageAsync(sentReply))?.ThreadReferences == $"{parentId}\nmissing@example.test");
+
+        var sync = DispatchProxy.Create<IMailService, PartialSync>();
+        using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
+        var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)reload.Invoke(vm, [true, null, null])!;
+        vm.SearchText = "Conversation fixture";
+        await vm.SearchCommand.ExecuteAsync(null);
+        Check(vm.GroupConversations && vm.Messages.Select(row => row.Message.Id).ToHashSet().SetEquals([reply, unrelated, other]));
+        Check(vm.FolderSubtitle == "Conversations 3 · Messages 5");
+
+        vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
+        Check(vm.HasConversation && vm.ConversationMessages.Select(row => row.Message.Id).SequenceEqual([sentReply, reply, parent]));
+        Check(vm.ConversationMessages.Select(row => row.FolderLabel).SequenceEqual(["Sent", "Inbox", "Inbox"]));
+        var active = vm.SelectedMessage;
+        var accessibleLabelChanged = false;
+        active.PropertyChanged += (_, args) =>
+            accessibleLabelChanged |= args.PropertyName == nameof(MessageListItem.ConversationAccessibleLabel);
+        await vm.ToggleReadCommand.ExecuteAsync(active);
+        Check(accessibleLabelChanged && active.ConversationAccessibleLabel.StartsWith("Unread · Inbox", StringComparison.Ordinal));
+        await vm.ToggleReadCommand.ExecuteAsync(active);
+        Check(active.ConversationAccessibleLabel.StartsWith("Inbox", StringComparison.Ordinal));
+        Check(active.ShowUnread && vm.ConversationMessages.Count(member => member.IsUnread) == 2);
+        await vm.MarkConversationReadCommand.ExecuteAsync(null);
+        Check(!active.ShowUnread && vm.ConversationMessages.All(member => !member.IsUnread));
+        Check(await store.GetMessageAsync(parent) is { IsRead: true });
+        Check(await store.GetMessageAsync(sentReply) is { IsRead: true });
+        Check(await store.GetMessageAsync(unrelated) is { IsRead: false });
+        Check(vm.ReadOlderMessageCommand.CanExecute(null) && vm.ReadNewerMessageCommand.CanExecute(null));
+        vm.ReadOlderMessageCommand.Execute(null);
+        Check(vm.ReadingMessage?.Message.Id == parent && !vm.ReadOlderMessageCommand.CanExecute(null));
+        vm.ReadOlderMessageCommand.Execute(null);
+        Check(vm.ReadingMessage?.Message.Id == parent);
+        vm.ReadNewerMessageCommand.Execute(null);
+        vm.ReadNewerMessageCommand.Execute(null);
+        Check(vm.SelectedMessage.Message.Id == reply && vm.ReadingMessage?.Message.Id == sentReply);
+        Check(!vm.ReadNewerMessageCommand.CanExecute(null));
+
+        vm.SearchText = "Parent search phrase";
+        await vm.SearchCommand.ExecuteAsync(null);
+        vm.SelectedMessage = vm.Messages.Single();
+        Check(vm.ReadingMessage?.Message.Id == parent && vm.ConversationMessages.Count == 3);
+
+        vm.SearchText = sentSearch;
+        await vm.SearchCommand.ExecuteAsync(null);
+        vm.SelectedMessage = vm.Messages.Single();
+        Check(vm.ReadingMessage?.Message.Id == sentReply && vm.ConversationMessages.Count == 3);
+        Check(vm.FolderSubtitle == "Conversations 1 · Messages 3");
+        Check(vm.MessageHtml.Contains(sentSearch, StringComparison.Ordinal));
+
+        vm.GroupConversations = false;
+        Check(!AppSettings.Load().GroupConversations);
+        await vm.SearchCommand.ExecuteAsync(null);
+        Check(vm.Messages.Count == 0);
+        vm.SearchText = "Conversation fixture";
+        await vm.SearchCommand.ExecuteAsync(null);
+        Check(vm.Messages.Select(row => row.Message.Id).ToHashSet().SetEquals([parent, reply, unrelated, other]));
+        Check(vm.FolderSubtitle == "4 messages");
+        vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
+        Check(!vm.HasConversation && vm.ConversationMessages.Count == 0);
+        Check(!vm.ReadOlderMessageCommand.CanExecute(null) && !vm.ReadNewerMessageCommand.CanExecute(null));
+
+        vm.GroupConversations = true;
+        await vm.SearchCommand.ExecuteAsync(null);
+        vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
+        await vm.DeleteMessageCommand.ExecuteAsync(null);
+        Check(await store.GetMessageAsync(reply) is null && vm.SelectedMessage?.Message.Id == parent);
+        Check(vm.ReadingMessage?.Message.Id == parent && vm.ConversationMessages.Count == 2);
+        vm.ReadNewerMessageCommand.Execute(null);
+        Check(vm.ReadingMessage?.Message.Id == sentReply);
+        await vm.ArchiveMessageCommand.ExecuteAsync(null);
+        Check(await store.GetMessageAsync(sentReply) is null && vm.ReadingMessage?.Message.Id == parent && !vm.HasConversation);
+        await vm.DeleteMessageCommand.ExecuteAsync(null);
+        Check(vm.SelectedMessage is null && vm.ReadingMessage is null);
+
+        foreach (var id in new[] { sentOnly, unrelated, other })
+            await store.DeleteMessageAsync(id);
+        await store.DeleteAccountAsync(otherAccount.Id);
+        await store.DeleteCachedFoldersAsync(account.Id, [archive.Id]);
+        Console.WriteLine("Conversations support search, navigation, deletion, archiving, and configurable grouping.");
+
+        async Task<long> AddMessage(MailFolder folder, uint uid, string id, string? references, DateTimeOffset sentAt,
+            string preview = "", string subject = "Conversation fixture") => await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = folder.AccountId, FolderId = folder.Id, Uid = uid, MessageId = id, ThreadReferences = references,
+            Date = sentAt, Subject = subject, Preview = preview, IsRead = true,
+        });
+    }
+
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)
     {
         if (!success)
@@ -447,6 +705,7 @@ public class PartialSync : DispatchProxy
 {
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
         method?.Name is nameof(IMailService.SetFlaggedAsync) or nameof(IMailService.SetReadAsync)
+            or nameof(IMailService.DeleteMessageAsync) or nameof(IMailService.MoveMessageAsync) or nameof(IMailService.SyncFolderAsync)
             ? Task.CompletedTask
             : method?.Name == nameof(IMailService.SyncAccountAsync)
             ? Task.FromResult(new AccountSyncResult(0, ["Archive"]))

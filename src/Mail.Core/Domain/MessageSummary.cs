@@ -12,6 +12,9 @@ public sealed class MessageSummary
 
     public string? MessageId { get; set; }
 
+    // Newline-delimited message IDs. Null means the headers have not been synced yet.
+    public string? ThreadReferences { get; set; }
+
     public string Subject { get; set; } = string.Empty;
 
     public string FromName { get; set; } = string.Empty;

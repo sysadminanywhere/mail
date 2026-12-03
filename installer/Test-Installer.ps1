@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$ExpectedVersion,
-    [Parameter(Mandatory)][string]$PreviousInstaller
+    [Parameter(Mandatory)][string]$PreviousInstaller,
+    [string]$PreviousVersion = "0.1.0"
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,7 +56,7 @@ try {
     Write-Output "Clean installation and removal of $ExpectedVersion passed."
 
     Invoke-Setup $PreviousInstaller $installOptions
-    Assert-InstalledVersion '0.1.0'
+    Assert-InstalledVersion $PreviousVersion
     dotnet run --project $checks --configuration Release --no-build -- seed $data.FullName
     if ($LASTEXITCODE -ne 0) { throw 'Could not create fixture mail data.' }
 
@@ -63,7 +64,7 @@ try {
     Assert-InstalledVersion $ExpectedVersion
     dotnet run --project $checks --configuration Release --no-build -- check $data.FullName
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the fixture mail data after upgrade.' }
-    Write-Output "In-place upgrade from 0.1.0 to $ExpectedVersion passed."
+    Write-Output "In-place upgrade from $PreviousVersion to $ExpectedVersion passed."
 }
 finally {
     if (Test-Path -LiteralPath $uninstaller) {

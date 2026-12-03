@@ -52,8 +52,10 @@ public interface IMailStore
     Task<long> UpsertMessageAsync(MessageSummary message, CancellationToken cancellationToken = default);
     Task UpsertMessagesAsync(IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(long folderId, CancellationToken cancellationToken = default);
-    Task UpdateMessageFlagsAsync(long folderId, IReadOnlyList<(uint Uid, bool IsRead, bool IsFlagged)> flags,
+    Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(long folderId, CancellationToken cancellationToken = default,
+        bool missingThreadReferences = false);
+    Task UpdateCachedMessagesAsync(long folderId, uint uidValidity,
+        IReadOnlyList<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)> updates,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<MessageSummary>> GetMessagesAsync(
@@ -65,7 +67,7 @@ public interface IMailStore
     Task<IReadOnlyList<UnifiedMessage>> GetUnifiedInboxAsync(
         string? search,
         CancellationToken cancellationToken = default,
-        MessageFilter filter = MessageFilter.All);
+        MessageFilter filter = MessageFilter.All, bool includeSent = false);
 
     Task<MessageSummary?> GetMessageAsync(long messageId, CancellationToken cancellationToken = default);
 

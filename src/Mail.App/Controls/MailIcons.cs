@@ -26,6 +26,7 @@ public static class MailIcons
     public static Geometry Download { get; } = Geometry.Parse("M 12,3 V 15 M 7,10 L 12,15 L 17,10 M 4,16 V 21 H 20 V 16");
     public static Geometry External { get; } = Geometry.Parse("M 14,3 H 21 V 10 M 21,3 L 11,13 M 11,5 H 4 V 20 H 19 V 13");
     public static Geometry ChevronDown { get; } = Geometry.Parse("M 5,9 L 12,16 L 19,9");
+    public static Geometry ChevronLeft { get; } = Geometry.Parse("M 15,5 L 8,12 L 15,19");
     public static Geometry ChevronRight { get; } = Geometry.Parse("M 9,5 L 16,12 L 9,19");
     public static Geometry Bullets { get; } = Geometry.Parse("M 8,6 H 21 M 8,12 H 21 M 8,18 H 21 M 3,6 H 3.1 M 3,12 H 3.1 M 3,18 H 3.1");
     public static Geometry NumberedList { get; } = Geometry.Parse("M 3,4 L 5,3 V 9 M 3,9 H 7 M 3,14 Q 7,12 7,15 L 3,20 H 7 M 11,6 H 21 M 11,12 H 21 M 11,18 H 21");

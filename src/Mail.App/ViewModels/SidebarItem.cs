@@ -72,21 +72,10 @@ public sealed partial class SidebarItem : ObservableObject
 
     public static SidebarItem CreateFolder(MailAccount account, MailFolder folder)
     {
-        var title = folder.Role switch
-        {
-            FolderRole.Inbox => LocalizationService.Instance["Inbox"],
-            FolderRole.Sent => LocalizationService.Instance["Sent"],
-            FolderRole.Drafts => LocalizationService.Instance["Drafts"],
-            FolderRole.Trash => LocalizationService.Instance["Trash"],
-            FolderRole.Archive => LocalizationService.Instance["Archive"],
-            FolderRole.Junk => LocalizationService.Instance["Junk"],
-            _ => folder.DisplayName,
-        };
-
         return new SidebarItem
         {
             Kind = SidebarItemKind.Folder,
-            Title = title,
+            Title = LocalizationService.Instance.GetFolderLabel(folder),
             Account = account,
             Folder = folder,
             Unread = folder.UnreadCount,

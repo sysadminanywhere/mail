@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Resources;
+using Mail.Core.Domain;
 
 namespace Mail.App.Localization;
 
@@ -56,6 +57,17 @@ public sealed class LocalizationService : INotifyPropertyChanged
         SetLanguage(LanguageCode == "ru" ? "en" : "ru");
         return LanguageCode;
     }
+
+    internal string GetFolderLabel(MailFolder folder) => folder.Role switch
+    {
+        FolderRole.Inbox => this["Inbox"],
+        FolderRole.Sent => this["Sent"],
+        FolderRole.Drafts => this["Drafts"],
+        FolderRole.Trash => this["Trash"],
+        FolderRole.Archive => this["Archive"],
+        FolderRole.Junk => this["Junk"],
+        _ => folder.DisplayName,
+    };
 
     public string Format(string key, params object[] args) =>
         string.Format(_culture, this[key], args);

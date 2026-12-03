@@ -95,6 +95,7 @@ public sealed class SqliteMailStore : IMailStore
                 IsFlagged INTEGER NOT NULL DEFAULT 0,
                 HasAttachments INTEGER NOT NULL DEFAULT 0,
                 Size INTEGER NOT NULL DEFAULT 0,
+                ThreadReferences TEXT NULL,
                 CONSTRAINT UQ_Messages_Folder_Uid UNIQUE (FolderId, Uid)
             );
 
@@ -116,6 +117,7 @@ public sealed class SqliteMailStore : IMailStore
         await command.ExecuteNonQueryAsync(cancellationToken);
 
         // Additive migrations for databases created by earlier versions.
+        await EnsureColumnAsync(connection, "Messages", "ThreadReferences", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Accounts", "Signature", "TEXT NOT NULL DEFAULT ''", cancellationToken);
         await EnsureColumnAsync(connection, "Accounts", "SignatureRtf", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsJson", "TEXT NULL", cancellationToken);
@@ -609,10 +611,10 @@ public sealed class SqliteMailStore : IMailStore
         command.CommandText = """
             INSERT INTO Messages (
                 AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
-                Date, Preview, IsRead, IsFlagged, HasAttachments, Size)
+                Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences)
             VALUES (
                 $accountId, $folderId, $uid, $messageId, $subject, $fromName, $fromAddress, $to,
-                $date, $preview, $isRead, $isFlagged, $hasAttachments, $size)
+                $date, $preview, $isRead, $isFlagged, $hasAttachments, $size, $threadReferences)
             ON CONFLICT(FolderId, Uid) DO UPDATE SET
                 MessageId = excluded.MessageId,
                 Subject = excluded.Subject,
@@ -624,7 +626,8 @@ public sealed class SqliteMailStore : IMailStore
                 IsRead = excluded.IsRead,
                 IsFlagged = excluded.IsFlagged,
                 HasAttachments = excluded.HasAttachments,
-                Size = excluded.Size
+                Size = excluded.Size,
+                ThreadReferences = COALESCE(excluded.ThreadReferences, Messages.ThreadReferences)
             RETURNING Id;
             """;
         command.Parameters.AddWithValue("$accountId", DBNull.Value);
@@ -641,6 +644,7 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$isFlagged", DBNull.Value);
         command.Parameters.AddWithValue("$hasAttachments", DBNull.Value);
         command.Parameters.AddWithValue("$size", DBNull.Value);
+        command.Parameters.AddWithValue("$threadReferences", DBNull.Value);
     }
 
     private static void SetMessageParameters(SqliteCommand command, MessageSummary message)
@@ -659,14 +663,17 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters["$isFlagged"].Value = message.IsFlagged ? 1 : 0;
         command.Parameters["$hasAttachments"].Value = message.HasAttachments ? 1 : 0;
         command.Parameters["$size"].Value = message.Size;
+        command.Parameters["$threadReferences"].Value = (object?)message.ThreadReferences ?? DBNull.Value;
     }
 
     public async Task<IReadOnlyList<uint>> GetCachedMessageUidsAsync(
-        long folderId, CancellationToken cancellationToken = default)
+        long folderId, CancellationToken cancellationToken = default, bool missingThreadReferences = false)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Uid FROM Messages WHERE FolderId = $folderId;";
+        command.CommandText = missingThreadReferences
+            ? "SELECT Uid FROM Messages WHERE FolderId = $folderId AND ThreadReferences IS NULL;"
+            : "SELECT Uid FROM Messages WHERE FolderId = $folderId;";
         command.Parameters.AddWithValue("$folderId", folderId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var uids = new List<uint>();
@@ -678,11 +685,12 @@ public sealed class SqliteMailStore : IMailStore
         return uids;
     }
 
-    public async Task UpdateMessageFlagsAsync(
-        long folderId, IReadOnlyList<(uint Uid, bool IsRead, bool IsFlagged)> flags,
+    public async Task UpdateCachedMessagesAsync(
+        long folderId, uint uidValidity,
+        IReadOnlyList<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)> updates,
         CancellationToken cancellationToken = default)
     {
-        if (flags.Count == 0)
+        if (updates.Count == 0)
         {
             return;
         }
@@ -692,18 +700,27 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            UPDATE Messages SET IsRead = $isRead, IsFlagged = $isFlagged
-            WHERE FolderId = $folderId AND Uid = $uid AND (IsRead <> $isRead OR IsFlagged <> $isFlagged);
+            UPDATE Messages
+            SET IsRead = COALESCE($isRead, IsRead),
+                IsFlagged = COALESCE($isFlagged, IsFlagged),
+                ThreadReferences = COALESCE(ThreadReferences, $threadReferences)
+            WHERE FolderId = $folderId AND Uid = $uid
+              AND EXISTS (SELECT 1 FROM Folders WHERE Id = $folderId AND UidValidity = $uidValidity)
+              AND (IsRead <> $isRead OR IsFlagged <> $isFlagged
+                   OR (ThreadReferences IS NULL AND $threadReferences IS NOT NULL));
             """;
         command.Parameters.AddWithValue("$folderId", folderId);
         var uid = command.Parameters.Add("$uid", SqliteType.Integer);
         var isRead = command.Parameters.Add("$isRead", SqliteType.Integer);
         var isFlagged = command.Parameters.Add("$isFlagged", SqliteType.Integer);
-        foreach (var flag in flags)
+        var threadReferences = command.Parameters.Add("$threadReferences", SqliteType.Text);
+        command.Parameters.AddWithValue("$uidValidity", (long)uidValidity);
+        foreach (var update in updates)
         {
-            uid.Value = (long)flag.Uid;
-            isRead.Value = flag.IsRead ? 1 : 0;
-            isFlagged.Value = flag.IsFlagged ? 1 : 0;
+            uid.Value = (long)update.Uid;
+            isRead.Value = (object?)update.IsRead ?? DBNull.Value;
+            isFlagged.Value = (object?)update.IsFlagged ?? DBNull.Value;
+            threadReferences.Value = (object?)update.ThreadReferences ?? DBNull.Value;
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -725,7 +742,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
-                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences
             FROM Messages m
             WHERE m.FolderId = $folderId
               AND ($unread = 0 OR IsRead = 0)
@@ -756,21 +773,22 @@ public sealed class SqliteMailStore : IMailStore
     public async Task<IReadOnlyList<UnifiedMessage>> GetUnifiedInboxAsync(
         string? search,
         CancellationToken cancellationToken = default,
-        MessageFilter filter = MessageFilter.All)
+        MessageFilter filter = MessageFilter.All,
+        bool includeSent = false)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT m.Id, m.AccountId, m.FolderId, m.Uid, m.MessageId, m.Subject, m.FromName,
                    m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
-                   m.HasAttachments, m.Size,
+                   m.HasAttachments, m.Size, m.ThreadReferences,
                    a.Id, a.DisplayName, a.EmailAddress, a.UserName, a.ImapHost, a.ImapPort, a.SmtpHost,
                    a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature, a.SignatureRtf,
                    f.FullName, f.DisplayName, f.Role, f.UidValidity
             FROM Messages m
             JOIN Folders f ON f.Id = m.FolderId
             JOIN Accounts a ON a.Id = m.AccountId
-            WHERE f.Role = 1
+            WHERE (f.Role = $inbox OR ($includeSent = 1 AND f.Role = $sent))
               AND a.IsEnabled = 1
               AND ($unread = 0 OR m.IsRead = 0)
               AND ($flagged = 0 OR m.IsFlagged = 1)
@@ -785,21 +803,25 @@ public sealed class SqliteMailStore : IMailStore
             """;
         AddMessageQueryParameters(connection, command, search, filter);
 
+        command.Parameters.AddWithValue("$inbox", (int)FolderRole.Inbox);
+        command.Parameters.AddWithValue("$sent", (int)FolderRole.Sent);
+        command.Parameters.AddWithValue("$includeSent", includeSent ? 1 : 0);
+
         var result = new List<UnifiedMessage>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var message = ReadMessage(reader, 0);
-            var account = ReadAccount(reader, 15);
+            var account = ReadAccount(reader, 16);
             var folder = new MailFolder
             {
                 Id = message.FolderId,
                 AccountId = message.AccountId,
-                FullName = reader.GetString(30),
-                DisplayName = reader.GetString(31),
-                Role = (FolderRole)reader.GetInt32(32),
-                UidValidity = (uint)reader.GetInt64(33),
+                FullName = reader.GetString(31),
+                DisplayName = reader.GetString(32),
+                Role = (FolderRole)reader.GetInt32(33),
+                UidValidity = (uint)reader.GetInt64(34),
             };
 
             result.Add(new UnifiedMessage { Message = message, Account = account, Folder = folder });
@@ -816,7 +838,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
-                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences
             FROM Messages
             WHERE Id = $id;
             """;
@@ -1033,6 +1055,7 @@ public sealed class SqliteMailStore : IMailStore
         IsFlagged = reader.GetInt32(offset + 12) != 0,
         HasAttachments = reader.GetInt32(offset + 13) != 0,
         Size = reader.GetInt64(offset + 14),
+        ThreadReferences = reader.IsDBNull(offset + 15) ? null : reader.GetString(offset + 15),
     };
 
     private static void AddMessageQueryParameters(

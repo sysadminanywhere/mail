@@ -57,16 +57,16 @@ jobs:
           & $iscc "/DAppVersion=$env:MAIL_VERSION" "/DPublishDir=$publish" "/O$($output.FullName)" installer/Mail.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Check clean install and upgrade from 0.1.0
+      - name: Check clean install and upgrade from 0.2.2
         env:
           MAIL_VERSION: ${{ steps.version.outputs.value }}
         run: |
-          $previous = Join-Path $env:RUNNER_TEMP 'Mail-0.1.0-win-x64-setup.exe'
-          Invoke-WebRequest 'https://github.com/sysadminanywhere/mail/releases/download/v0.1.0/Mail-0.1.0-win-x64-setup.exe' -OutFile $previous
-          if ((Get-FileHash -LiteralPath $previous).Hash -ne 'A3002036CA7CBF466E13B11AED6321E5364D0BB0237C32D392E24344CED17EA8') {
+          $previous = Join-Path $env:RUNNER_TEMP 'Mail-0.2.2-win-x64-setup.exe'
+          Invoke-WebRequest 'https://github.com/sysadminanywhere/mail/releases/download/v0.2.2/Mail-0.2.2-win-x64-setup.exe' -OutFile $previous
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne '8A3D80DFBEEE70963269056987BE31DD96CBFEDFBFD87FA0780D5BCDA7414752') {
             throw 'The baseline installer checksum does not match.'
           }
-          ./installer/Test-Installer.ps1 -Installer "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe" -ExpectedVersion $env:MAIL_VERSION -PreviousInstaller $previous
+          ./installer/Test-Installer.ps1 -Installer "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe" -ExpectedVersion $env:MAIL_VERSION -PreviousInstaller $previous -PreviousVersion 0.2.2
 
       - name: Upload Windows distribution
         uses: actions/upload-artifact@v7
@@ -214,6 +214,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out release notes
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: Download installers
         uses: actions/download-artifact@v8
         with:
@@ -282,5 +287,10 @@ jobs:
               fi
             done
           else
-            gh release create "$release_tag" "${installers[@]}" "${create_options[@]}" --generate-notes --title "$release_title"
+            notes="docs/releases/$release_tag.md"
+            notes_options=(--generate-notes)
+            if [[ -f "$notes" ]]; then
+              notes_options+=(--notes-file "$notes")
+            fi
+            gh release create "$release_tag" "${installers[@]}" "${create_options[@]}" "${notes_options[@]}" --title "$release_title"
           fi

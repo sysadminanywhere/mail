@@ -247,4 +247,11 @@ Subject: {2}</value></data>
   <data name="FormatAlignRight" xml:space="preserve"><value>Align right</value></data>
   <data name="FormatFontSize" xml:space="preserve"><value>Font size</value></data>
   <data name="FormatStrikethrough" xml:space="preserve"><value>Strikethrough</value></data>
+  <data name="GroupConversations" xml:space="preserve"><value>Group conversations in the unified inbox</value></data>
+  <data name="ConversationMessages" xml:space="preserve"><value>Messages in this conversation</value></data>
+  <data name="ConversationUnreadCount" xml:space="preserve"><value>{0} unread · {1} total</value></data>
+  <data name="ReadOlderMessage" xml:space="preserve"><value>Older message</value></data>
+  <data name="ReadNewerMessage" xml:space="preserve"><value>Newer message</value></data>
+  <data name="MarkConversationRead" xml:space="preserve"><value>Mark conversation as read</value></data>
+  <data name="ConversationListCounts" xml:space="preserve"><value>Conversations {0:N0} · Messages {1:N0}</value></data>
 </root>

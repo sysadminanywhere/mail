@@ -656,26 +656,35 @@ public sealed class ImapMailService : IMailService
 
             var cached = entity.UidValidity == uidValidity && uidValidity != 0 ? stored : new HashSet<uint>();
             var allUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted, cancellationToken);
+            // Only inbox and sent messages are used for conversations in the unified inbox.
+            var missingReferences = cached.Count > 0 && entity.Role is (FolderRole.Inbox or FolderRole.Sent)
+                ? (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken, missingThreadReferences: true)).ToHashSet()
+                : [];
             var pending = allUids.Where(uid => !cached.Contains(uid.Id)).ToArray();
             if (cached.Count > 0)
             {
                 var existing = allUids.Where(uid => cached.Contains(uid.Id)).ToArray();
-                var flags = new List<(uint Uid, bool IsRead, bool IsFlagged)>();
+                var updates = new List<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)>();
                 var checkedCount = 0;
-                foreach (var chunk in existing.Chunk(FetchChunkSize))
+                foreach (var group in existing.GroupBy(uid => missingReferences.Contains(uid.Id)))
                 {
-                    progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, checkedCount, existing.Length, CheckingFlags: true));
-                    var summaries = await serverFolder.FetchAsync(chunk,
-                        new FetchRequest(MessageSummaryItems.Flags), cancellationToken);
-                    flags.AddRange(summaries
-                        .Where(summary => summary.Flags.HasValue)
-                        .Select(summary => (summary.UniqueId.Id,
-                            (summary.Flags.GetValueOrDefault() & MessageFlags.Seen) != 0,
-                            (summary.Flags.GetValueOrDefault() & MessageFlags.Flagged) != 0)));
-                    checkedCount += chunk.Length;
+                    var updateRequest = group.Key
+                        ? new FetchRequest(MessageSummaryItems.Flags, [HeaderId.InReplyTo, HeaderId.References])
+                        : new FetchRequest(MessageSummaryItems.Flags);
+                    foreach (var chunk in group.Chunk(FetchChunkSize))
+                    {
+                        progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, checkedCount, existing.Length, CheckingFlags: true));
+                        var summaries = await serverFolder.FetchAsync(chunk, updateRequest, cancellationToken);
+                        updates.AddRange(summaries.Select(summary => (
+                            summary.UniqueId.Id,
+                            summary.Flags?.HasFlag(MessageFlags.Seen),
+                            summary.Flags?.HasFlag(MessageFlags.Flagged),
+                            group.Key && summary.Headers is { } headers ? GetThreadReferences(headers) : null)));
+                        checkedCount += chunk.Length;
+                    }
                 }
 
-                await _store.UpdateMessageFlagsAsync(entity.Id, flags, cancellationToken);
+                await _store.UpdateCachedMessagesAsync(entity.Id, uidValidity, updates, cancellationToken);
             }
 
             var request = new FetchRequest(
@@ -683,7 +692,8 @@ public sealed class ImapMailService : IMailService
                 | MessageSummaryItems.Flags
                 | MessageSummaryItems.Size
                 | MessageSummaryItems.BodyStructure
-                | MessageSummaryItems.PreviewText);
+                | MessageSummaryItems.PreviewText
+                | MessageSummaryItems.References);
 
             var fetched = 0;
             var newUnreadCount = 0;
@@ -759,6 +769,7 @@ public sealed class ImapMailService : IMailService
             FolderId = folder.Id,
             Uid = summary.UniqueId.Id,
             MessageId = envelope?.MessageId,
+            ThreadReferences = GetThreadReferences(summary),
             Subject = envelope?.Subject ?? string.Empty,
             FromName = from?.Name ?? string.Empty,
             FromAddress = from?.Address ?? string.Empty,
@@ -770,6 +781,25 @@ public sealed class ImapMailService : IMailService
             HasAttachments = summary.Attachments?.Any() == true,
             Size = summary.Size ?? 0,
         };
+    }
+
+    private static string GetThreadReferences(HeaderList headers)
+    {
+        return string.Join("\n", ReadIds(HeaderId.References).Concat(ReadIds(HeaderId.InReplyTo))
+            .Distinct(StringComparer.Ordinal));
+
+        IEnumerable<string> ReadIds(HeaderId header) =>
+            headers[header] is { } value ? MimeUtils.EnumerateReferences(value) : [];
+    }
+
+    private static string? GetThreadReferences(IMessageSummary summary)
+    {
+        if (summary.Envelope is null || !summary.Fields.HasFlag(MessageSummaryItems.References))
+            return null;
+
+        return string.Join("\n", (summary.References ?? [])
+            .Append(summary.Envelope.InReplyTo).OfType<string>()
+            .Distinct(StringComparer.Ordinal));
     }
 
     private static async Task<IReadOnlyList<IMailFolder>> GetServerFoldersAsync(

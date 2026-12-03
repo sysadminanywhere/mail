@@ -59,6 +59,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _logger = logger;
 
         isDarkTheme = ThemeService.IsDark;
+        groupConversations = AppSettings.Current.GroupConversations;
         messageSort = Enum.IsDefined(AppSettings.Current.MessageSort)
             ? AppSettings.Current.MessageSort
             : MessageSortOrder.NewestFirst;
@@ -97,9 +98,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private SidebarItem? selectedSidebarItem;
 
     [ObservableProperty]
+    private MessageListItem? selectedMessage;
+
+    [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ArchiveMessageCommand))]
     [NotifyPropertyChangedFor(nameof(CanAlwaysShowRemoteImages))]
-    private MessageListItem? selectedMessage;
+    [NotifyCanExecuteChangedFor(nameof(ReadOlderMessageCommand), nameof(ReadNewerMessageCommand))]
+    private MessageListItem? readingMessage;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReadOlderMessageCommand), nameof(ReadNewerMessageCommand))]
+    private IReadOnlyList<MessageListItem> conversationMessages = [];
+
+    [ObservableProperty]
+    private bool hasConversation;
+
+    [ObservableProperty]
+    private bool groupConversations;
+
+    partial void OnGroupConversationsChanged(bool value)
+    {
+        AppSettings.Current.GroupConversations = value;
+        AppSettings.Save();
+        _ = LoadMessagesAsync(preserveSelection: true);
+    }
 
     [ObservableProperty]
     private string messageHtml = string.Empty;
@@ -121,7 +143,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string remoteImageStatus = string.Empty;
 
     public bool CanAlwaysShowRemoteImages => !RemoteImageSenderTrusted &&
-        !string.IsNullOrWhiteSpace(SelectedMessage?.Message.FromAddress);
+        !string.IsNullOrWhiteSpace(ReadingMessage?.Message.FromAddress);
 
     [ObservableProperty]
     private bool hasSelectedMessage;
@@ -294,7 +316,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleFlagAsync(MessageListItem? item)
     {
-        item ??= SelectedMessage;
+        item ??= ReadingMessage;
         if (item is null)
         {
             return;
@@ -323,7 +345,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleReadAsync(MessageListItem? item)
     {
-        item ??= SelectedMessage;
+        item ??= ReadingMessage;
         if (item is null)
         {
             return;
@@ -339,7 +361,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task OpenAttachmentAsync(AttachmentItem? item)
     {
-        if (item is null || SelectedMessage is not { } message || !Attachments.Contains(item))
+        if (item is null || ReadingMessage is not { } message || !Attachments.Contains(item))
         {
             return;
         }
@@ -358,7 +380,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveAttachmentAsync(AttachmentItem? item)
     {
-        if (item is null || SelectedMessage is not { } message || !Attachments.Contains(item))
+        if (item is null || ReadingMessage is not { } message || !Attachments.Contains(item))
         {
             return;
         }
@@ -383,7 +405,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task SaveAllAttachmentsAsync()
     {
-        if (SelectedMessage is not { } message || Attachments.Count == 0)
+        if (ReadingMessage is not { } message || Attachments.Count == 0)
         {
             return;
         }
@@ -470,7 +492,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ExportMessageAsync()
     {
-        if (SelectedMessage is not { } item)
+        if (ReadingMessage is not { } item)
         {
             return;
         }
@@ -530,7 +552,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task DeleteMessageAsync(MessageListItem? item)
     {
-        item ??= SelectedMessage;
+        item ??= ReadingMessage;
         if (item is null)
         {
             return;
@@ -625,7 +647,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task MoveMessageAsync()
     {
-        var item = SelectedMessage;
+        var item = ReadingMessage;
         if (item is null)
         {
             return;
@@ -649,12 +671,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool CanArchiveMessage() => SelectedMessage is { Folder.Role: not FolderRole.Archive };
+    private bool CanArchiveMessage() => ReadingMessage is { Folder.Role: not FolderRole.Archive };
 
     [RelayCommand(CanExecute = nameof(CanArchiveMessage))]
     private async Task ArchiveMessageAsync()
     {
-        if (SelectedMessage is { } item && CanArchiveMessage())
+        if (ReadingMessage is { } item && CanArchiveMessage())
         {
             await MoveToSpecialFolderAsync(item, FolderRole.Archive, "NoArchiveFolder");
         }
@@ -663,7 +685,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ToggleJunkAsync()
     {
-        if (SelectedMessage is not { } item)
+        if (ReadingMessage is not { } item)
         {
             return;
         }
@@ -710,9 +732,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             var selection = SelectedSidebarItem;
-            if (selection?.Folder?.Id == target.Id || selection?.IsUnified == true && target.Role == FolderRole.Inbox)
+            if (selection?.Folder?.Id == target.Id ||
+                selection?.IsUnified == true && (target.Role == FolderRole.Inbox ||
+                    GroupConversations && target.Role == FolderRole.Sent))
             {
-                await LoadMessagesAsync();
+                await LoadMessagesAsync(preserveSelection: true);
             }
 
             StatusText = loc.Format("MessageMoved", target.FullName);
@@ -737,19 +761,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await changeOnServer();
             await _store.DeleteMessageAsync(item.Message.Id);
 
-            if (SelectedMessage?.Message.Id == item.Message.Id)
+            var reloadConversation = GroupConversations && SelectedSidebarItem?.IsUnified == true;
+            if (!reloadConversation)
             {
-                _suppressMessageSelection = true;
-                SelectedMessage = null;
-                _suppressMessageSelection = false;
-                ResetReadingPane();
-            }
+                if (SelectedMessage?.Message.Id == item.Message.Id)
+                    SelectedMessage = null;
 
-            if (Messages.FirstOrDefault(message => message.Message.Id == item.Message.Id) is { } visible)
-            {
-                Messages.Remove(visible);
+                if (Messages.FirstOrDefault(message => message.Message.Id == item.Message.Id) is { } visible)
+                    Messages.Remove(visible);
+                HasMessages = Messages.Count > 0;
             }
-            HasMessages = Messages.Count > 0;
 
             if (_folders.TryGetValue(item.Message.FolderId, out var folder))
             {
@@ -762,6 +783,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             UpdateBadges();
             UpdateFolderSubtitle();
+            if (reloadConversation)
+                await LoadMessagesAsync(preserveSelection: true, removedMessageId: item.Message.Id);
             return true;
         }
         catch (Exception ex)
@@ -872,7 +895,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task OpenReplyAsync(bool replyAll)
     {
-        var item = SelectedMessage;
+        var item = ReadingMessage;
         if (item is null)
         {
             return;
@@ -891,7 +914,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _logger.LogDebug(ex, "Could not load the original message body for a reply");
         }
 
-        if (replyInfo is null && ReferenceEquals(SelectedMessage, item))
+        if (replyInfo is null && ReferenceEquals(ReadingMessage, item))
         {
             try
             {
@@ -924,7 +947,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             $"{item.FullDateText}, {item.FromLine}");
         var bodyText = $"\n\n{quoteHeader}\n{quoted}";
 
-        if (ReferenceEquals(SelectedMessage, item))
+        if (ReferenceEquals(ReadingMessage, item))
         {
             ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, to, subject, bodyText, cc: cc, replyThread: thread));
         }
@@ -933,7 +956,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task ForwardAsync()
     {
-        var item = SelectedMessage;
+        var item = ReadingMessage;
         if (item is null)
         {
             return;
@@ -951,7 +974,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!ReferenceEquals(SelectedMessage, item))
+        if (!ReferenceEquals(ReadingMessage, item))
         {
             return;
         }
@@ -970,7 +993,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (!ReferenceEquals(SelectedMessage, item))
+            if (!ReferenceEquals(ReadingMessage, item))
             {
                 return;
             }
@@ -1012,16 +1035,102 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        ResetReadingPane();
-        if (ActiveMessageFilter == MessageFilter.Unread && oldValue is { IsUnread: false })
+        SetReadingSelection(newValue, newValue);
+
+        if (oldValue is not null)
         {
             // Defer removal until the list finishes changing the list selection.
             _ = Dispatcher.UIThread.InvokeAsync(() => RemoveReadMessageFromUnreadList(oldValue));
         }
-        if (newValue is not null)
+    }
+
+    private void SetReadingSelection(MessageListItem? row, MessageListItem? message)
+    {
+        var members = row?.Conversation ?? [];
+        // Ignore selection events while the picker switches to another conversation.
+        _suppressMessageSelection = true;
+        ConversationMessages = members;
+        HasConversation = members.Count > 1;
+        _suppressMessageSelection = false;
+
+        if (ReferenceEquals(ReadingMessage, message))
+        {
+            if (message is null)
+                ResetReadingPane();
+            return;
+        }
+
+        ReadingMessage = message;
+    }
+
+    internal void SelectConversationMessage(MessageListItem message)
+    {
+        if (!_suppressMessageSelection && ConversationMessages.Contains(message))
+            ReadingMessage = message;
+    }
+
+    [RelayCommand]
+    private async Task MarkConversationReadAsync()
+    {
+        var conversation = ConversationMessages;
+        if (conversation.Count < 2)
+            return;
+
+        foreach (var member in conversation.Where(member => member.IsUnread))
+            await SetReadStateAsync(member, isRead: true);
+
+        if (ActiveMessageFilter == MessageFilter.Unread && ReferenceEquals(conversation, ConversationMessages))
+            await LoadMessagesAsync(preserveSelection: true);
+    }
+
+    private int ConversationMessageIndex
+    {
+        get
+        {
+            for (var index = 0; index < ConversationMessages.Count; index++)
+            {
+                if (ReferenceEquals(ConversationMessages[index], ReadingMessage))
+                    return index;
+            }
+
+            return -1;
+        }
+    }
+
+    private bool CanReadOlderMessage()
+    {
+        var index = ConversationMessageIndex;
+        return index >= 0 && index < ConversationMessages.Count - 1;
+    }
+
+    private bool CanReadNewerMessage() => ConversationMessageIndex > 0;
+
+    [RelayCommand(CanExecute = nameof(CanReadOlderMessage))]
+    private void ReadOlderMessage()
+    {
+        var index = ConversationMessageIndex;
+        if (index >= 0 && index < ConversationMessages.Count - 1)
+            SelectConversationMessage(ConversationMessages[index + 1]);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanReadNewerMessage))]
+    private void ReadNewerMessage()
+    {
+        var index = ConversationMessageIndex;
+        if (index > 0)
+            SelectConversationMessage(ConversationMessages[index - 1]);
+    }
+
+    partial void OnReadingMessageChanged(MessageListItem? value)
+    {
+        if (_suppressMessageSelection)
+            return;
+
+        ResetReadingPane();
+        if (value is not null)
         {
             HasSelectedMessage = true;
-            _ = OpenMessageAsync(newValue);
+            _ = OpenMessageAsync(value);
         }
     }
 
@@ -1145,7 +1254,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SettingsAccount = accounts.FirstOrDefault(account => account.Id == settingsAccountId) ?? accounts.FirstOrDefault();
     }
 
-    private async Task LoadMessagesAsync(bool preserveSelection = false)
+    private async Task LoadMessagesAsync(bool preserveSelection = false, long? removedMessageId = null)
     {
         var item = SelectedSidebarItem;
         if (item is not { IsSelectable: true })
@@ -1163,6 +1272,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var search = _appliedSearch;
             var filter = ActiveMessageFilter;
             var sort = MessageSort;
+            var group = GroupConversations && item.IsUnified;
             var comparer = StringComparer.Create(LocalizationService.Instance.Culture, ignoreCase: true);
             // SQLite reads synchronously. Keep large folders off the dispatcher.
             var messages = await Task.Run(async () =>
@@ -1170,8 +1280,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 IEnumerable<MessageListItem> rows = [];
                 if (item.IsUnified)
                 {
-                    var unified = await _store.GetUnifiedInboxAsync(search, cancellationToken, filter);
-                    rows = unified.Select(u => new MessageListItem(u.Message, u.Account, u.Folder, isUnified: true));
+                    if (group)
+                    {
+                        var context = await _store.GetUnifiedInboxAsync(null, cancellationToken, includeSent: true);
+                        var matches = search is null && filter == MessageFilter.All
+                            ? context.Where(message => message.Folder.Role == FolderRole.Inbox).ToArray()
+                            : await _store.GetUnifiedInboxAsync(search, cancellationToken, filter, includeSent: search is not null);
+                        rows = MessageConversations.Group(context, matches, cancellationToken);
+                    }
+                    else
+                    {
+                        var unified = await _store.GetUnifiedInboxAsync(search, cancellationToken, filter);
+                        rows = unified.Select(u => new MessageListItem(u.Message, u.Account, u.Folder, isUnified: true));
+                    }
                 }
                 else if (item.Folder is { } folder && item.Account is { } account)
                 {
@@ -1196,13 +1317,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
 
             FolderTitle = item.IsUnified ? LocalizationService.Instance["UnifiedInbox"] : item.Title;
-            MessageListItem? selection = null;
-            if (preserveSelection && SelectedMessage is { } current &&
-                messages.FirstOrDefault(candidate => candidate.Message.Id == current.Message.Id) is { } latest)
+            var previous = preserveSelection ? ReadingMessage : null;
+            var readingId = previous?.Message.Id;
+            var selection = previous is null ? null : messages.FirstOrDefault(row => row.ContainsMessage(previous.Message.Id));
+            var removedIndex = removedMessageId is not null && readingId == removedMessageId
+                ? ConversationMessageIndex : -1;
+            if (selection is null && removedIndex >= 0)
             {
-                current.RefreshFrom(latest);
-                messages[messages.IndexOf(latest)] = current;
-                selection = current;
+                var neighbors = ConversationMessages.Skip(removedIndex + 1).Concat(ConversationMessages.Take(removedIndex).Reverse());
+                foreach (var neighbor in neighbors)
+                {
+                    selection = messages.FirstOrDefault(row => row.ContainsMessage(neighbor.Message.Id));
+                    if (selection is not null)
+                    {
+                        readingId = neighbor.Message.Id;
+                        break;
+                    }
+                }
+            }
+
+            if (preserveSelection && selection is null && SelectedMessage is { } oldRow)
+                selection = messages.FirstOrDefault(row => row.ContainsMessage(oldRow.Message.Id));
+
+            if (selection is not null && selection.Conversation.Count == 0 &&
+                previous is { Conversation.Count: 0 } && previous.Message.Id == selection.Message.Id)
+            {
+                previous.RefreshFrom(selection);
+                messages[messages.IndexOf(selection)] = previous;
+                selection = previous;
             }
 
             _suppressMessageSelection = true;
@@ -1211,10 +1353,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SelectedMessage = selection;
             _suppressMessageSelection = false;
 
-            if (selection is null)
-            {
-                ResetReadingPane();
-            }
+            var reading = selection?.Conversation.FirstOrDefault(member => member.Message.Id == readingId)
+                ?? selection;
+            SetReadingSelection(selection, reading);
             HasMessages = Messages.Count > 0;
             IsMessageListFiltered = search is not null || filter != MessageFilter.All;
             UpdateFolderSubtitle();
@@ -1269,7 +1410,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var body = await GetMessageBodyAsync(item);
 
-            if (!ReferenceEquals(SelectedMessage, item))
+            if (!ReferenceEquals(ReadingMessage, item))
             {
                 return;
             }
@@ -1290,7 +1431,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _logger.LogWarning(ex, "Failed to open a message");
 
-            if (ReferenceEquals(SelectedMessage, item))
+            if (ReferenceEquals(ReadingMessage, item))
             {
                 ClearAttachments();
                 MessageHtml = MessageHtmlRenderer.RenderError(
@@ -1302,14 +1443,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            if (ReferenceEquals(SelectedMessage, item))
+            if (ReferenceEquals(ReadingMessage, item))
             {
                 IsLoadingMessage = false;
             }
         }
 
         // Updating the server flag may take longer than opening a cached message.
-        if (item.IsUnread && ReferenceEquals(SelectedMessage, item))
+        if (item.IsUnread && ReferenceEquals(ReadingMessage, item))
             await SetReadStateAsync(item, true);
     }
 
@@ -1351,7 +1492,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void RemoveReadMessageFromUnreadList(MessageListItem item)
     {
-        if (ActiveMessageFilter == MessageFilter.Unread && !item.IsUnread &&
+        if (ActiveMessageFilter == MessageFilter.Unread && !item.HasUnreadMatch &&
             !ReferenceEquals(SelectedMessage, item) && Messages.Remove(item))
         {
             HasMessages = Messages.Count > 0;
@@ -1522,7 +1663,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task AlwaysShowRemoteImagesAsync()
     {
-        if (!HasRemoteImages || !CanAlwaysShowRemoteImages || SelectedMessage is not { } item)
+        if (!HasRemoteImages || !CanAlwaysShowRemoteImages || ReadingMessage is not { } item)
         {
             return Task.CompletedTask;
         }
@@ -1536,7 +1677,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void BlockRemoteImageSender()
     {
-        if (SelectedMessage is not { } item || !AppSettings.Current.RemoteImageSenders.Remove(item.Message.FromAddress.Trim()))
+        if (ReadingMessage is not { } item || !AppSettings.Current.RemoteImageSenders.Remove(item.Message.FromAddress.Trim()))
         {
             return;
         }
@@ -1632,12 +1773,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateFolderSubtitle()
     {
-        if (SelectedSidebarItem?.IsUnified == true)
-        {
-            FolderTitle = LocalizationService.Instance["UnifiedInbox"];
-        }
+        var loc = LocalizationService.Instance;
+        var isUnified = SelectedSidebarItem?.IsUnified == true;
+        if (isUnified)
+            FolderTitle = loc["UnifiedInbox"];
 
-        FolderSubtitle = $"{Messages.Count} {LocalizationService.Instance["Messages"]}";
+        FolderSubtitle = isUnified && GroupConversations
+            ? loc.Format("ConversationListCounts", Messages.Count, Messages.Sum(row => Math.Max(1, row.Conversation.Count)))
+            : $"{Messages.Count} {loc["Messages"]}";
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)

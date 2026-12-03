@@ -13,6 +13,13 @@ namespace Mail.App.Views;
 
 public partial class MainWindow : Window
 {
+    private void OnConversationMessageChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel && e.AddedItems.Count == 1 &&
+            e.AddedItems[0] is MessageListItem message)
+            viewModel.SelectConversationMessage(message);
+    }
+
     public MainWindow() => InitializeComponent();
 
     public MainWindow(MainViewModel viewModel, UpdateViewModel? updates = null,
