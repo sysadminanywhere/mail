@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Mail.App.Localization;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
+using Mail.Infrastructure.Security;
 
 namespace Mail.App.ViewModels;
 
@@ -12,6 +13,10 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     private readonly IMailStore _store;
     private readonly ICredentialStore _credentials;
     private readonly IMailService _mailService;
+    private readonly MicrosoftMailOAuth _microsoftOAuth;
+    private MicrosoftMailOAuth.Session? _microsoftSession;
+    private CancellationTokenSource? _signInCancellation;
+    private Guid _accountId;
     private MailAccount? _original;
     private bool _suppressProviderReset;
     private bool _providerChosenManually;
@@ -20,11 +25,13 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     public AccountEditorViewModel(
         IMailStore store,
         ICredentialStore credentials,
-        IMailService mailService)
+        IMailService mailService,
+        MicrosoftMailOAuth microsoftOAuth)
     {
         _store = store;
         _credentials = credentials;
         _mailService = mailService;
+        _microsoftOAuth = microsoftOAuth;
     }
 
     public event EventHandler<bool>? RequestClose;
@@ -62,6 +69,12 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     private string passwordHint = string.Empty;
 
     [ObservableProperty]
+    private bool useMicrosoftOAuth;
+
+    [ObservableProperty]
+    private string microsoftClientId = string.Empty;
+
+    [ObservableProperty]
     private string imapHost = string.Empty;
 
     [ObservableProperty]
@@ -78,6 +91,18 @@ public sealed partial class AccountEditorViewModel : ObservableObject
 
     [ObservableProperty]
     private bool smtpUseSsl = true;
+
+    [ObservableProperty]
+    private bool checkMailOnStartup = true;
+
+    [ObservableProperty]
+    private bool checkMailPeriodically = true;
+
+    [ObservableProperty]
+    private int checkMailIntervalMinutes = 10;
+
+    [ObservableProperty]
+    private bool useImapIdle = true;
 
     [ObservableProperty]
     private string color = "#0078D4";
@@ -104,7 +129,15 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     public void Load(MailAccount? account)
     {
         _original = account;
+        _accountId = account?.Id ?? Guid.NewGuid();
+        _microsoftSession = null;
+        UseMicrosoftOAuth = account?.MicrosoftClientId is not null;
+        MicrosoftClientId = account?.MicrosoftClientId?.ToString("D") ?? string.Empty;
         IsNew = account is null;
+        CheckMailOnStartup = account?.CheckMailOnStartup ?? true;
+        CheckMailPeriodically = account?.CheckMailPeriodically ?? true;
+        CheckMailIntervalMinutes = account?.CheckMailIntervalMinutes ?? 10;
+        UseImapIdle = account?.UseImapIdle ?? true;
         _providerChosenManually = false;
         _requiresNewPassword = IsNew;
         Title = LocalizationService.Instance[IsNew ? "AddAccountTitle" : "EditAccountTitle"];
@@ -143,6 +176,42 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task SignInWithMicrosoftAsync()
+    {
+        if (IsBusy || !UseMicrosoftOAuth)
+            return;
+
+        var account = BuildAccount();
+        if (!Validate(account))
+            return;
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        _signInCancellation = cancellation;
+        IsBusy = true;
+        ShowStatus(LocalizationService.Instance["MicrosoftSignInPending"], InfoBarSeverity.Informational);
+        try
+        {
+            _microsoftSession = await _microsoftOAuth.SignInAsync(account, cancellation.Token);
+            ShowStatus(LocalizationService.Instance["MicrosoftSignInComplete"], InfoBarSeverity.Success);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            ShowError(LocalizationService.Instance["MicrosoftSignInCanceled"]);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            _signInCancellation = null;
+            IsBusy = false;
+        }
+    }
+
+    internal void CancelPendingSignIn() => _signInCancellation?.Cancel();
+
+    [RelayCommand]
     private async Task TestConnectionAsync()
     {
         var account = BuildAccount();
@@ -151,24 +220,32 @@ public sealed partial class AccountEditorViewModel : ObservableObject
             return;
         }
 
-        var password = Password;
-        if (string.IsNullOrEmpty(password) && !_requiresNewPassword)
-        {
-            password = await _credentials.GetPasswordAsync(account.Id) ?? string.Empty;
-        }
-
-        if (string.IsNullOrEmpty(password))
-        {
-            ShowError(LocalizationService.Instance["AccountPasswordRequired"]);
-            return;
-        }
-
         IsBusy = true;
         ShowStatus(LocalizationService.Instance["Testing"], InfoBarSeverity.Informational);
 
         try
         {
-            var result = await _mailService.TestAccountAsync(account, password);
+            string? credential;
+            if (UseMicrosoftOAuth)
+            {
+                credential = _microsoftSession is { } session && session.Matches(account) && session.ExpiresOn > DateTimeOffset.UtcNow
+                    ? session.AccessToken
+                    : await _microsoftOAuth.GetAccessTokenAsync(account, CancellationToken.None);
+            }
+            else
+            {
+                credential = !string.IsNullOrEmpty(Password) || _requiresNewPassword
+                    ? Password
+                    : await _credentials.GetPasswordAsync(account.Id);
+            }
+
+            if (string.IsNullOrEmpty(credential))
+            {
+                ShowError(LocalizationService.Instance["AccountPasswordRequired"]);
+                return;
+            }
+
+            var result = await _mailService.TestAccountAsync(account, credential);
             if (result.Success)
             {
                 ShowStatus(LocalizationService.Instance["ConnectionOk"], InfoBarSeverity.Success);
@@ -199,7 +276,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
             return;
         }
 
-        if (_requiresNewPassword && string.IsNullOrEmpty(Password))
+        if (!UseMicrosoftOAuth && _requiresNewPassword && string.IsNullOrEmpty(Password))
         {
             ShowError(LocalizationService.Instance["AccountPasswordRequired"]);
             return;
@@ -208,7 +285,14 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            if (!string.IsNullOrEmpty(Password))
+            if (UseMicrosoftOAuth)
+            {
+                if (_microsoftSession is { } session && session.Matches(account))
+                    await _microsoftOAuth.SaveSessionAsync(account, session, CancellationToken.None);
+                else
+                    await _microsoftOAuth.GetAccessTokenAsync(account, CancellationToken.None);
+            }
+            else if (!string.IsNullOrEmpty(Password))
             {
                 await _credentials.SetPasswordAsync(account.Id, Password);
             }
@@ -224,7 +308,10 @@ public sealed partial class AccountEditorViewModel : ObservableObject
 
             await _store.SaveAccountAsync(account);
             SavedAccount = account;
-            RequestClose?.Invoke(this, true);
+            if (_original is not null)
+                await _microsoftOAuth.ForgetSessionAsync(_original, account);
+
+            _microsoftSession = null;
         }
         catch (Exception ex)
         {
@@ -234,11 +321,21 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         {
             IsBusy = false;
         }
+
+        if (SavedAccount is not null)
+            RequestClose?.Invoke(this, true);
     }
+
+    internal bool CanClose => !IsBusy || _signInCancellation is not null;
 
     [RelayCommand]
     private void Cancel()
     {
+        if (!CanClose)
+            return;
+
+        CancelPendingSignIn();
+        _microsoftSession = null;
         RequestClose?.Invoke(this, false);
     }
 
@@ -251,6 +348,8 @@ public sealed partial class AccountEditorViewModel : ObservableObject
 
         _providerChosenManually = true;
         _requiresNewPassword = true;
+        UseMicrosoftOAuth = value.SupportsMicrosoftOAuth;
+        _microsoftSession = null;
         PasswordHint = LocalizationService.Instance["PasswordHint"];
         ResetAccountFields();
         ApplyServerDefaults(value);
@@ -280,6 +379,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         {
             SelectProviderWithoutReset(match);
             ApplyServerDefaults(match);
+            UseMicrosoftOAuth = match.SupportsMicrosoftOAuth;
         }
     }
 
@@ -320,7 +420,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     private MailAccount BuildAccount()
     {
         var account = _original is null
-            ? new MailAccount()
+            ? new MailAccount { Id = _accountId }
             : new MailAccount
             {
                 Id = _original.Id,
@@ -342,6 +442,12 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         account.Color = IsValidColor(Color) ? Color : ColorOptions[0];
         account.Signature = SignatureRtf is null ? Signature.Trim() : Signature;
         account.SignatureRtf = SignatureRtf;
+        account.CheckMailOnStartup = CheckMailOnStartup;
+        account.CheckMailPeriodically = CheckMailPeriodically;
+        account.CheckMailIntervalMinutes = Math.Clamp(CheckMailIntervalMinutes, 1, 1440);
+        account.UseImapIdle = UseImapIdle;
+        if (UseMicrosoftOAuth && Guid.TryParse(MicrosoftClientId.Trim(), out var clientId) && clientId != Guid.Empty)
+            account.MicrosoftClientId = clientId;
         return account;
     }
 
@@ -358,6 +464,18 @@ public sealed partial class AccountEditorViewModel : ObservableObject
         if (!IsValidAddress(account.EmailAddress))
         {
             ShowError(LocalizationService.Instance["InvalidEmail"]);
+            return false;
+        }
+
+        if (UseMicrosoftOAuth && account.MicrosoftClientId is null)
+        {
+            ShowError(LocalizationService.Instance["MicrosoftClientIdRequired"]);
+            return false;
+        }
+
+        if (UseMicrosoftOAuth && !MicrosoftMailOAuth.SupportsServers(account))
+        {
+            ShowError(LocalizationService.Instance["MicrosoftServersRequired"]);
             return false;
         }
 

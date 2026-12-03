@@ -20,6 +20,7 @@ public sealed class ProviderPreset
 
     public bool SmtpUseSsl { get; init; } = true;
 
+    public bool SupportsMicrosoftOAuth => Id is "outlook" or "microsoft365";
     public bool HasServers => !string.IsNullOrEmpty(ImapHost);
 
     public static ProviderPreset[] CreateAll() =>
@@ -43,10 +44,17 @@ public sealed class ProviderPreset
         new()
         {
             Id = "outlook",
-            Name = LocalizationService.Instance["ProviderOutlook"],
+            Name = "Outlook.com",
             ImapHost = "outlook.office365.com",
-            ImapPort = 993,
-            ImapUseSsl = true,
+            SmtpHost = "smtp-mail.outlook.com",
+            SmtpPort = 587,
+            SmtpUseSsl = false,
+        },
+        new()
+        {
+            Id = "microsoft365",
+            Name = "Microsoft 365",
+            ImapHost = "outlook.office365.com",
             SmtpHost = "smtp.office365.com",
             SmtpPort = 587,
             SmtpUseSsl = false,
@@ -96,10 +104,9 @@ public sealed class ProviderPreset
 
     public static ProviderPreset? MatchHosts(IEnumerable<ProviderPreset> providers, string imapHost, string smtpHost)
     {
-        return providers.FirstOrDefault(p =>
-            p.HasServers
-            && (string.Equals(p.ImapHost, imapHost, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(p.SmtpHost, smtpHost, StringComparison.OrdinalIgnoreCase)));
+        var matches = providers.Where(p => p.HasServers);
+        return matches.FirstOrDefault(p => string.Equals(p.SmtpHost, smtpHost, StringComparison.OrdinalIgnoreCase))
+            ?? matches.FirstOrDefault(p => string.Equals(p.ImapHost, imapHost, StringComparison.OrdinalIgnoreCase));
     }
 
     private static ProviderPreset? Find(IEnumerable<ProviderPreset> providers, string id) =>

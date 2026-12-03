@@ -101,7 +101,7 @@ public partial class MainWindow : Window
 
         async void OnNewMail(object? sender, int count)
         {
-            var title = loc["AppTitle"];
+            var title = loc["NewMailNotificationTitle"];
             var message = loc.Format("NewMailNotification", count);
             if (OperatingSystem.IsWindows())
             {
@@ -110,7 +110,7 @@ public partial class MainWindow : Window
                     await WindowsMailIndicators.ShowNewMailAsync(title, message);
                     return;
                 }
-                catch (Exception ex) when (ex is COMException or InvalidCastException)
+                catch (Exception ex) when (ex is COMException or Win32Exception or InvalidCastException)
                 {
                     logger?.LogWarning(ex, "Could not show a Windows new mail notification");
                 }

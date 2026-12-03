@@ -57,16 +57,23 @@ jobs:
           & $iscc "/DAppVersion=$env:MAIL_VERSION" "/DPublishDir=$publish" "/O$($output.FullName)" installer/Mail.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Check clean install and upgrade from 0.2.2
+      - name: Check out the 0.3.0 upgrade fixture
+        uses: actions/checkout@v7
+        with:
+          ref: e98b22dac890295c784a8e7223c2ca7185ab48b7
+          path: upgrade-baseline
+          persist-credentials: false
+
+      - name: Check clean install and upgrade from 0.3.0
         env:
           MAIL_VERSION: ${{ steps.version.outputs.value }}
         run: |
-          $previous = Join-Path $env:RUNNER_TEMP 'Mail-0.2.2-win-x64-setup.exe'
-          Invoke-WebRequest 'https://github.com/sysadminanywhere/mail/releases/download/v0.2.2/Mail-0.2.2-win-x64-setup.exe' -OutFile $previous
-          if ((Get-FileHash -LiteralPath $previous).Hash -ne '8A3D80DFBEEE70963269056987BE31DD96CBFEDFBFD87FA0780D5BCDA7414752') {
+          $previous = Join-Path $env:RUNNER_TEMP 'Mail-0.3.0-win-x64-setup.exe'
+          Invoke-WebRequest 'https://github.com/sysadminanywhere/mail/releases/download/v0.3.0/Mail-0.3.0-win-x64-setup.exe' -OutFile $previous
+          if ((Get-FileHash -LiteralPath $previous).Hash -ne '8DF15315F17B3B47D904D9BF9C26C0AB93823D9BE873DA1CFA71917C92856BDB') {
             throw 'The baseline installer checksum does not match.'
           }
-          ./installer/Test-Installer.ps1 -Installer "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe" -ExpectedVersion $env:MAIL_VERSION -PreviousInstaller $previous -PreviousVersion 0.2.2
+          ./installer/Test-Installer.ps1 -Installer "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe" -ExpectedVersion $env:MAIL_VERSION -PreviousInstaller $previous -PreviousVersion 0.3.0 -PreviousChecksProject upgrade-baseline/tests/Mail.SmokeTests/Mail.SmokeTests.csproj
 
       - name: Upload Windows distribution
         uses: actions/upload-artifact@v7

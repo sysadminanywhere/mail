@@ -39,6 +39,7 @@ public partial class App : Application
                 services.AddSingleton<IMailStore>(_ => new SqliteMailStore());
                 services.AddSingleton<ICredentialStore>(_ => OperatingSystem.IsWindows()
                     ? new DpapiCredentialStore() : new SystemCredentialStore());
+                services.AddSingleton<MicrosoftMailOAuth>();
                 services.AddSingleton<IMailService, ImapMailService>();
                 services.AddSingleton<IMailSender, SmtpMailSender>();
 

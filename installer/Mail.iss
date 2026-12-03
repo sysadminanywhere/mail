@@ -6,6 +6,8 @@
   #error PublishDir must point to the self-contained Windows publish directory.
 #endif
 
+#define MailAppUserModelId "SysadminAnywhere.Mail"
+
 [Setup]
 AppId={{26C33FDA-A773-4839-9A69-602F91AAE1E0}
 AppName=Mail
@@ -30,4 +32,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Mail"; Filename: "{app}\Mail.App.exe"
+Name: "{autoprograms}\Mail"; Filename: "{app}\Mail.App.exe"; AppUserModelID: "{#MailAppUserModelId}"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#MailAppUserModelId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "Mail"; Flags: uninsdeletevalue uninsdeletekeyifempty

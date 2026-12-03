@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$ExpectedVersion,
     [Parameter(Mandatory)][string]$PreviousInstaller,
-    [string]$PreviousVersion = "0.1.0"
+    [string]$PreviousVersion = "0.1.0",
+    [string]$PreviousChecksProject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +50,10 @@ $installOptions = $silent + @('/SP-', '/NORESTARTAPPLICATIONS', ('/DIR="{0}"' -f
 try {
     Invoke-Setup $Installer $installOptions
     Assert-InstalledVersion $ExpectedVersion
+    $notificationName = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Classes\AppUserModelId\SysadminAnywhere.Mail' -Name DisplayName
+    if ($notificationName -cne 'Mail') {
+        throw 'The Windows notification display name must be Mail.'
+    }
     Invoke-Setup $uninstaller $silent
     if (Test-Path -LiteralPath (Join-Path $app 'Mail.App.exe')) {
         throw 'Uninstall left the executable installed.'
@@ -57,7 +62,12 @@ try {
 
     Invoke-Setup $PreviousInstaller $installOptions
     Assert-InstalledVersion $PreviousVersion
-    dotnet run --project $checks --configuration Release --no-build -- seed $data.FullName
+    if ($PreviousChecksProject) {
+        dotnet run --project $PreviousChecksProject --configuration Release -- seed $data.FullName
+    }
+    else {
+        dotnet run --project $checks --configuration Release --no-build -- seed $data.FullName
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Could not create fixture mail data.' }
 
     Invoke-Setup $Installer $installOptions

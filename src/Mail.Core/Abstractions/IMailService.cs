@@ -15,7 +15,15 @@ public interface IMailService
     Task<AccountSyncResult> SyncAccountAsync(
         MailAccount account,
         IProgress<SyncProgress>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool forceFullSync = false,
+        bool reconcileInbox = false);
+
+    Task WatchInboxAsync(
+        MailAccount account,
+        Action<bool> onInboxChanged,
+        bool checkForMissedMail,
+        CancellationToken cancellationToken);
 
     Task SyncFolderAsync(
         MailAccount account,

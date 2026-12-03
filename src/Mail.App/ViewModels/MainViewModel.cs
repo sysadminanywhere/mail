@@ -13,6 +13,7 @@ using Mail.App.Views;
 using Mail.Core;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
+using Mail.Infrastructure.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Mail.App.ViewModels;
@@ -24,10 +25,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly IMailStore _store;
     private readonly IMailService _mailService;
     private readonly ICredentialStore _credentials;
+    private readonly MicrosoftMailOAuth _microsoftOAuth;
     private readonly IAccountEditorService _accountEditor;
     private readonly IComposeService _composeService;
     private readonly ILogger<MainViewModel> _logger;
     private readonly DispatcherTimer _syncTimer;
+    private readonly Dictionary<Guid, DateTimeOffset> _nextMailChecks = [];
+    private readonly Dictionary<Guid, CancellationTokenSource> _idleWatchers = [];
+    private readonly Dictionary<Guid, bool> _idleMailPending = [];
+    private bool _disposed;
     private readonly Dictionary<Guid, MailAccount> _accounts = [];
     private readonly Dictionary<long, MailFolder> _folders = [];
     private readonly HashSet<long> _movingOrDeletingMessages = [];
@@ -49,11 +55,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ICredentialStore credentials,
         IAccountEditorService accountEditor,
         IComposeService composeService,
-        ILogger<MainViewModel> logger)
+        ILogger<MainViewModel> logger,
+        MicrosoftMailOAuth? microsoftOAuth = null)
     {
         _store = store;
         _mailService = mailService;
         _credentials = credentials;
+        _microsoftOAuth = microsoftOAuth ?? new MicrosoftMailOAuth(credentials);
         _accountEditor = accountEditor;
         _composeService = composeService;
         _logger = logger;
@@ -66,8 +74,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         settingsLanguage = LocalizationService.Instance.LanguageCode;
         settingsTheme = AppSettings.Current.Theme is "Light" or "Dark" ? AppSettings.Current.Theme : "System";
 
-        _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
-        _syncTimer.Tick += async (_, _) => await SyncAllAsync();
+        _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _syncTimer.Tick += async (_, _) => await SyncDueAccountsAsync();
 
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
     }
@@ -228,8 +236,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await _store.InitializeAsync();
             await ReloadSidebarAsync(selectUnified: true);
             await LoadMessagesAsync();
+            var accounts = _accounts.Values.Where(account => account.IsEnabled).ToArray();
+            foreach (var account in accounts)
+                ConfigureMailChecking(account);
             _syncTimer.Start();
-            _ = SyncAllAsync();
+            _ = SyncAllAsync(accounts: accounts.Where(account => account.CheckMailOnStartup).ToArray());
         }
         catch (Exception ex)
         {
@@ -241,7 +252,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        await SyncAllAsync();
+        await SyncAllAsync(forceFullSync: true);
     }
 
     [RelayCommand]
@@ -255,6 +266,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         await SyncSingleAccountAsync(saved);
         await ReloadSidebarAsync(selectUnified: false, selectAccountId: saved.Id);
+        ConfigureMailChecking(saved);
         await LoadMessagesAsync();
     }
 
@@ -272,11 +284,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        StopMailChecking(saved.Id);
         await SyncSingleAccountAsync(saved);
         await ReloadSidebarAsync(
             selectUnified: false,
             selectFolderId: SelectedSidebarItem?.Folder?.Id,
             selectAccountId: saved.Id);
+        ConfigureMailChecking(saved);
         await LoadMessagesAsync();
     }
 
@@ -298,12 +312,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             await _store.DeleteAccountAsync(account.Id);
+            StopMailChecking(account.Id);
             if (AppSettings.Current.CollapsedAccountIds.Remove(account.Id))
             {
                 AppSettings.Save();
             }
 
             await _credentials.DeletePasswordAsync(account.Id);
+            await _microsoftOAuth.ForgetSessionAsync(account);
             await ReloadSidebarAsync(selectUnified: true);
             await LoadMessagesAsync();
         }
@@ -1500,35 +1516,123 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task SyncAllAsync()
+    private void ConfigureMailChecking(MailAccount account)
     {
-        if (IsSyncing)
-        {
+        StopMailChecking(account.Id);
+        if (_disposed || !account.IsEnabled)
             return;
+
+        ScheduleNextMailCheck(account);
+        if (!account.UseImapIdle)
+            return;
+
+        var cancellation = new CancellationTokenSource();
+        _idleWatchers.Add(account.Id, cancellation);
+        _ = Task.Run(() => MonitorInboxAsync(account, cancellation));
+    }
+
+    private void StopMailChecking(Guid accountId)
+    {
+        _nextMailChecks.Remove(accountId);
+        _idleMailPending.Remove(accountId);
+        if (_idleWatchers.Remove(accountId, out var cancellation))
+            cancellation.Cancel();
+    }
+
+    private void ScheduleNextMailCheck(MailAccount account)
+    {
+        if (account.IsEnabled && account.CheckMailPeriodically)
+            _nextMailChecks[account.Id] = DateTimeOffset.UtcNow.AddMinutes(account.CheckMailIntervalMinutes);
+        else
+            _nextMailChecks.Remove(account.Id);
+    }
+
+    private async Task MonitorInboxAsync(MailAccount account, CancellationTokenSource cancellation)
+    {
+        var token = cancellation.Token;
+        try
+        {
+            var catchUp = account.CheckMailOnStartup;
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await _mailService.WatchInboxAsync(account, reconcileInbox =>
+                        Dispatcher.UIThread.Post(async () =>
+                        {
+                            if (!token.IsCancellationRequested && !_disposed)
+                            {
+                                _idleMailPending[account.Id] = reconcileInbox ||
+                                    _idleMailPending.GetValueOrDefault(account.Id);
+                                await SyncDueAccountsAsync();
+                            }
+                        }), catchUp, token);
+                    return;
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    _logger.LogDebug(ex, "IMAP IDLE disconnected for account {AccountId}", account.Id);
+                }
+
+                catchUp = true;
+                await Task.Delay(TimeSpan.FromMinutes(1), token);
+            }
         }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // The account was edited, removed, or the application closed.
+        }
+        finally
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_idleWatchers.TryGetValue(account.Id, out var current) && ReferenceEquals(current, cancellation))
+                    _idleWatchers.Remove(account.Id);
+                cancellation.Dispose();
+            });
+        }
+    }
+
+    private Task SyncDueAccountsAsync()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var due = _accounts.Values.Where(account => account.IsEnabled &&
+            (_idleMailPending.ContainsKey(account.Id) ||
+             _nextMailChecks.TryGetValue(account.Id, out var nextCheck) && nextCheck <= now)).ToArray();
+        return SyncAllAsync(accounts: due);
+    }
+
+    private async Task SyncAllAsync(bool forceFullSync = false, IReadOnlyList<MailAccount>? accounts = null)
+    {
+        if (_disposed || IsSyncing)
+            return;
+
+        accounts ??= _accounts.Values.Where(account => account.IsEnabled).ToArray();
+        if (accounts.Count == 0)
+            return;
 
         IsSyncing = true;
 
         try
         {
-            var accounts = _accounts.Values.Where(account => account.IsEnabled).ToList();
             var errors = new List<string>();
             var newUnreadCount = 0;
 
             foreach (var account in accounts)
             {
+                _idleMailPending.Remove(account.Id, out var reconcileInbox);
                 StatusText = $"{LocalizationService.Instance["Syncing"]} {account.EmailAddress}";
 
                 try
                 {
-                    if (await _credentials.GetPasswordAsync(account.Id) is null)
+                    if (account.MicrosoftClientId is null && await _credentials.GetPasswordAsync(account.Id) is null)
                     {
                         continue;
                     }
 
                     var progress = new Progress<SyncProgress>(UpdateSyncStatus);
 
-                    var result = await _mailService.SyncAccountAsync(account, progress);
+                    var result = await _mailService.SyncAccountAsync(account, progress, forceFullSync: forceFullSync, reconcileInbox: reconcileInbox);
                     newUnreadCount += result.NewUnreadCount;
                     if (result.FailedFolders.Count > 0)
                     {
@@ -1539,6 +1643,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 {
                     _logger.LogWarning(ex, "Failed to sync {Account}", account.EmailAddress);
                     errors.Add($"{account.EmailAddress}: {ex.Message}");
+                }
+                finally
+                {
+                    if (!_disposed && _accounts.TryGetValue(account.Id, out var currentAccount))
+                        ScheduleNextMailCheck(currentAccount);
                 }
             }
 
@@ -1808,7 +1917,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         CancelRemoteImageLoad();
+        _disposed = true;
         _syncTimer.Stop();
+        foreach (var accountId in _idleWatchers.Keys.ToArray())
+            StopMailChecking(accountId);
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;
         _loadCancellation?.Cancel();
     }

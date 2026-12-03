@@ -55,7 +55,12 @@ public sealed class SqliteMailStore : IMailStore
                 IsEnabled INTEGER NOT NULL DEFAULT 1,
                 CreatedAt TEXT NOT NULL,
                 Signature TEXT NOT NULL DEFAULT '',
-                SignatureRtf TEXT NULL
+                SignatureRtf TEXT NULL,
+                MicrosoftClientId TEXT NULL,
+                CheckMailOnStartup INTEGER NOT NULL DEFAULT 1,
+                CheckMailPeriodically INTEGER NOT NULL DEFAULT 1,
+                CheckMailIntervalMinutes INTEGER NOT NULL DEFAULT 10,
+                UseImapIdle INTEGER NOT NULL DEFAULT 1
             );
 
             CREATE TABLE IF NOT EXISTS Drafts (
@@ -76,6 +81,9 @@ public sealed class SqliteMailStore : IMailStore
                 UnreadCount INTEGER NOT NULL DEFAULT 0,
                 TotalCount INTEGER NOT NULL DEFAULT 0,
                 LastSyncedAt TEXT NULL,
+                HighestModSeq TEXT NOT NULL DEFAULT '0',
+                LastFullSyncAt TEXT NULL,
+                ServerMessageCount INTEGER NULL,
                 CONSTRAINT UQ_Folders_Account_Name UNIQUE (AccountId, FullName)
             );
 
@@ -117,9 +125,22 @@ public sealed class SqliteMailStore : IMailStore
         await command.ExecuteNonQueryAsync(cancellationToken);
 
         // Additive migrations for databases created by earlier versions.
+        await EnsureColumnAsync(connection, "Folders", "HighestModSeq", "TEXT NOT NULL DEFAULT '0'", cancellationToken);
+        await EnsureColumnAsync(connection, "Folders", "LastFullSyncAt", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Folders", "ServerMessageCount", "INTEGER NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Messages", "ThreadReferences", "TEXT NULL", cancellationToken);
+        command.CommandText = """
+            CREATE INDEX IF NOT EXISTS IX_Messages_MissingThreadReferences
+            ON Messages (FolderId, Uid) WHERE ThreadReferences IS NULL;
+            """;
+        await command.ExecuteNonQueryAsync(cancellationToken);
         await EnsureColumnAsync(connection, "Accounts", "Signature", "TEXT NOT NULL DEFAULT ''", cancellationToken);
         await EnsureColumnAsync(connection, "Accounts", "SignatureRtf", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "MicrosoftClientId", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "CheckMailOnStartup", "INTEGER NOT NULL DEFAULT 1", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "CheckMailPeriodically", "INTEGER NOT NULL DEFAULT 1", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "CheckMailIntervalMinutes", "INTEGER NOT NULL DEFAULT 10", cancellationToken);
+        await EnsureColumnAsync(connection, "Accounts", "UseImapIdle", "INTEGER NOT NULL DEFAULT 1", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsJson", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "ReplyInfoJson", "TEXT NULL", cancellationToken);
@@ -188,7 +209,8 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf, MicrosoftClientId,
+                   CheckMailOnStartup, CheckMailPeriodically, CheckMailIntervalMinutes, UseImapIdle
             FROM Accounts
             ORDER BY CreatedAt;
             """;
@@ -209,7 +231,8 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf, MicrosoftClientId,
+                   CheckMailOnStartup, CheckMailPeriodically, CheckMailIntervalMinutes, UseImapIdle
             FROM Accounts
             WHERE Id = $id;
             """;
@@ -226,10 +249,12 @@ public sealed class SqliteMailStore : IMailStore
         command.CommandText = """
             INSERT INTO Accounts (
                 Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
-                ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf)
+                ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf, MicrosoftClientId,
+                   CheckMailOnStartup, CheckMailPeriodically, CheckMailIntervalMinutes, UseImapIdle)
             VALUES (
                 $id, $displayName, $email, $userName, $imapHost, $imapPort, $smtpHost, $smtpPort,
-                $imapSsl, $smtpSsl, $color, $enabled, $createdAt, $signature, $signatureRtf)
+                $imapSsl, $smtpSsl, $color, $enabled, $createdAt, $signature, $signatureRtf, $microsoftClientId,
+                $checkMailOnStartup, $checkMailPeriodically, $checkMailIntervalMinutes, $useImapIdle)
             ON CONFLICT(Id) DO UPDATE SET
                 DisplayName = excluded.DisplayName,
                 EmailAddress = excluded.EmailAddress,
@@ -243,7 +268,12 @@ public sealed class SqliteMailStore : IMailStore
                 Color = excluded.Color,
                 IsEnabled = excluded.IsEnabled,
                 Signature = excluded.Signature,
-                SignatureRtf = excluded.SignatureRtf;
+                SignatureRtf = excluded.SignatureRtf,
+                MicrosoftClientId = excluded.MicrosoftClientId,
+                CheckMailOnStartup = excluded.CheckMailOnStartup,
+                CheckMailPeriodically = excluded.CheckMailPeriodically,
+                CheckMailIntervalMinutes = excluded.CheckMailIntervalMinutes,
+                UseImapIdle = excluded.UseImapIdle;
             """;
         AddAccountParameters(command, account);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -310,7 +340,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
-                   UnreadCount, TotalCount, LastSyncedAt
+                   UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount
             FROM Folders
             WHERE AccountId = $accountId
             ORDER BY CASE Role
@@ -342,7 +372,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
-                   UnreadCount, TotalCount, LastSyncedAt
+                   UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount
             FROM Folders
             WHERE Id = $id;
             """;
@@ -361,7 +391,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
-                   UnreadCount, TotalCount, LastSyncedAt
+                   UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount
             FROM Folders
             WHERE AccountId = $accountId AND FullName = $fullName;
             """;
@@ -381,7 +411,7 @@ public sealed class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
-                   UnreadCount, TotalCount, LastSyncedAt
+                   UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount
             FROM Folders
             WHERE AccountId = $accountId AND Role = $role
             ORDER BY Id
@@ -404,10 +434,10 @@ public sealed class SqliteMailStore : IMailStore
             command.CommandText = """
                 INSERT INTO Folders (
                     AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
-                    UnreadCount, TotalCount, LastSyncedAt)
+                    UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount)
                 VALUES (
                     $accountId, $fullName, $displayName, $role, $uidValidity, $uidNext,
-                    $unread, $total, $lastSynced)
+                    $unread, $total, $lastSynced, $highestModSeq, $lastFullSync, $serverMessageCount)
                 ON CONFLICT(AccountId, FullName) DO UPDATE SET
                     DisplayName = excluded.DisplayName,
                     Role = excluded.Role
@@ -425,7 +455,10 @@ public sealed class SqliteMailStore : IMailStore
                     UidNext = $uidNext,
                     UnreadCount = $unread,
                     TotalCount = $total,
-                    LastSyncedAt = $lastSynced
+                    LastSyncedAt = $lastSynced,
+                    HighestModSeq = $highestModSeq,
+                    LastFullSyncAt = $lastFullSync,
+                    ServerMessageCount = $serverMessageCount
                 WHERE Id = $id
                 RETURNING Id;
                 """;
@@ -441,6 +474,9 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$unread", folder.UnreadCount);
         command.Parameters.AddWithValue("$total", folder.TotalCount);
         command.Parameters.AddWithValue("$lastSynced", ToDb(folder.LastSyncedAt));
+        command.Parameters.AddWithValue("$highestModSeq", folder.HighestModSeq.ToString(CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$lastFullSync", ToDb(folder.LastFullSyncAt));
+        command.Parameters.AddWithValue("$serverMessageCount", (object?)folder.ServerMessageCount ?? DBNull.Value);
 
         var value = await command.ExecuteScalarAsync(cancellationToken);
         folder.Id = Convert.ToInt64(value, CultureInfo.InvariantCulture);
@@ -477,7 +513,7 @@ public sealed class SqliteMailStore : IMailStore
         command.Transaction = transaction;
         command.CommandText = """
             DELETE FROM Messages WHERE FolderId = $id AND $reset;
-            UPDATE Folders SET UidValidity = $uidValidity, UidNext = 0, LastSyncedAt = NULL,
+            UPDATE Folders SET UidValidity = $uidValidity, UidNext = 0, LastSyncedAt = NULL, HighestModSeq = '0', LastFullSyncAt = NULL, ServerMessageCount = NULL,
                 TotalCount = CASE WHEN $reset THEN 0 ELSE TotalCount END,
                 UnreadCount = CASE WHEN $reset THEN 0 ELSE UnreadCount END
             WHERE Id = $id;
@@ -493,20 +529,28 @@ public sealed class SqliteMailStore : IMailStore
         long folderId,
         uint uidValidity,
         uint uidNext,
+        ulong highestModSeq,
         DateTimeOffset syncedAt,
+        bool fullSync,
+        int serverMessageCount,
         CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE Folders
-            SET UidValidity = $uidValidity, UidNext = $uidNext, LastSyncedAt = $syncedAt
+            SET UidValidity = $uidValidity, UidNext = $uidNext, HighestModSeq = $highestModSeq,
+                LastSyncedAt = $syncedAt, ServerMessageCount = $serverMessageCount,
+                LastFullSyncAt = CASE WHEN $fullSync THEN $syncedAt ELSE LastFullSyncAt END
             WHERE Id = $id;
             """;
         command.Parameters.AddWithValue("$id", folderId);
         command.Parameters.AddWithValue("$uidValidity", (long)uidValidity);
         command.Parameters.AddWithValue("$uidNext", (long)uidNext);
         command.Parameters.AddWithValue("$syncedAt", ToDb(syncedAt));
+        command.Parameters.AddWithValue("$highestModSeq", highestModSeq.ToString(CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$fullSync", fullSync);
+        command.Parameters.AddWithValue("$serverMessageCount", serverMessageCount);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -783,7 +827,8 @@ public sealed class SqliteMailStore : IMailStore
                    m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
                    m.HasAttachments, m.Size, m.ThreadReferences,
                    a.Id, a.DisplayName, a.EmailAddress, a.UserName, a.ImapHost, a.ImapPort, a.SmtpHost,
-                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature, a.SignatureRtf,
+                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature, a.SignatureRtf, a.MicrosoftClientId,
+                   a.CheckMailOnStartup, a.CheckMailPeriodically, a.CheckMailIntervalMinutes, a.UseImapIdle,
                    f.FullName, f.DisplayName, f.Role, f.UidValidity
             FROM Messages m
             JOIN Folders f ON f.Id = m.FolderId
@@ -818,10 +863,10 @@ public sealed class SqliteMailStore : IMailStore
             {
                 Id = message.FolderId,
                 AccountId = message.AccountId,
-                FullName = reader.GetString(31),
-                DisplayName = reader.GetString(32),
-                Role = (FolderRole)reader.GetInt32(33),
-                UidValidity = (uint)reader.GetInt64(34),
+                FullName = reader.GetString(36),
+                DisplayName = reader.GetString(37),
+                Role = (FolderRole)reader.GetInt32(38),
+                UidValidity = (uint)reader.GetInt64(39),
             };
 
             result.Add(new UnifiedMessage { Message = message, Account = account, Folder = folder });
@@ -1003,6 +1048,11 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$createdAt", ToDb(account.CreatedAt));
         command.Parameters.AddWithValue("$signature", account.Signature);
         command.Parameters.AddWithValue("$signatureRtf", (object?)account.SignatureRtf ?? DBNull.Value);
+        command.Parameters.AddWithValue("$microsoftClientId", (object?)account.MicrosoftClientId?.ToString("D") ?? DBNull.Value);
+        command.Parameters.AddWithValue("$checkMailOnStartup", account.CheckMailOnStartup);
+        command.Parameters.AddWithValue("$checkMailPeriodically", account.CheckMailPeriodically);
+        command.Parameters.AddWithValue("$checkMailIntervalMinutes", Math.Clamp(account.CheckMailIntervalMinutes, 1, 1440));
+        command.Parameters.AddWithValue("$useImapIdle", account.UseImapIdle);
     }
 
     private static MailAccount ReadAccount(SqliteDataReader reader, int offset) => new()
@@ -1022,6 +1072,11 @@ public sealed class SqliteMailStore : IMailStore
         CreatedAt = FromDb(reader.GetString(offset + 12)),
         Signature = reader.GetString(offset + 13),
         SignatureRtf = reader.IsDBNull(offset + 14) ? null : reader.GetString(offset + 14),
+        MicrosoftClientId = reader.IsDBNull(offset + 15) ? null : Guid.Parse(reader.GetString(offset + 15)),
+        CheckMailOnStartup = reader.GetBoolean(offset + 16),
+        CheckMailPeriodically = reader.GetBoolean(offset + 17),
+        CheckMailIntervalMinutes = Math.Clamp(reader.GetInt32(offset + 18), 1, 1440),
+        UseImapIdle = reader.GetBoolean(offset + 19),
     };
 
     private static MailFolder ReadFolder(SqliteDataReader reader, int offset) => new()
@@ -1036,6 +1091,9 @@ public sealed class SqliteMailStore : IMailStore
         UnreadCount = reader.GetInt32(offset + 7),
         TotalCount = reader.GetInt32(offset + 8),
         LastSyncedAt = reader.IsDBNull(offset + 9) ? null : FromDb(reader.GetString(offset + 9)),
+        HighestModSeq = ulong.Parse(reader.GetString(offset + 10), CultureInfo.InvariantCulture),
+        LastFullSyncAt = reader.IsDBNull(offset + 11) ? null : FromDb(reader.GetString(offset + 11)),
+        ServerMessageCount = reader.IsDBNull(offset + 12) ? null : reader.GetInt32(offset + 12),
     };
 
     private static MessageSummary ReadMessage(SqliteDataReader reader, int offset) => new()

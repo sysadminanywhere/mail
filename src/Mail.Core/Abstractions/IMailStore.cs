@@ -36,7 +36,10 @@ public interface IMailStore
         long folderId,
         uint uidValidity,
         uint uidNext,
+        ulong highestModSeq,
         DateTimeOffset syncedAt,
+        bool fullSync,
+        int serverMessageCount,
         CancellationToken cancellationToken = default);
 
     Task RefreshFolderCountsAsync(long folderId, CancellationToken cancellationToken = default);

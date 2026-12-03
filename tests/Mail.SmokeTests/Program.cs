@@ -13,7 +13,9 @@ using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Mail.Infrastructure.Data;
 using Mail.Infrastructure.Mail;
+using Mail.Infrastructure.Security;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Data.Sqlite;
 
 internal static class Program
 {
@@ -49,6 +51,7 @@ internal static class Program
         store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, Text = "Reading this message" }).GetAwaiter().GetResult();
         CheckBodySearch(store, account, folder).GetAwaiter().GetResult();
         CheckConversations(store, account, folder).GetAwaiter().GetResult();
+        CheckMicrosoftOAuthAsync(store, account).GetAwaiter().GetResult();
         var sync = DispatchProxy.Create<IMailService, PartialSync>();
         using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
         var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -157,6 +160,11 @@ internal static class Program
         CheckSendOutcome(store, account);
         CheckStartTls(store).GetAwaiter().GetResult();
         CheckImapConversationBackfillAsync(store, account).GetAwaiter().GetResult();
+        CheckImapIncrementalSyncAsync(store, account).GetAwaiter().GetResult();
+        CheckImapIdleAsync("* 2 EXISTS", requiresReconciliation: false).GetAwaiter().GetResult();
+        CheckImapIdleAsync("* 1 FETCH (UID 1 FLAGS (\\Deleted))", requiresReconciliation: true).GetAwaiter().GetResult();
+        CheckImapIdleAsync("* 1 EXPUNGE", requiresReconciliation: true).GetAwaiter().GetResult();
+        CheckMailScheduleAsync().GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
     }
@@ -473,6 +481,7 @@ internal static class Program
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         using var client = new MailKit.Net.Imap.ImapClient();
         var fetches = new List<string>();
+        var searchesByPass = new List<int>();
         var server = ServeAsync();
         try
         {
@@ -480,10 +489,25 @@ internal static class Program
                 MailKit.Security.SecureSocketOptions.None, timeout.Token);
             var service = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
             var sync = typeof(ImapMailService).GetMethod("SyncFolderCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            for (var run = 0; run < 2; run++)
+            for (var run = 0; run < 6; run++)
             {
-                var unread = await (Task<int>)sync.Invoke(service, [account, folder, client.Inbox, null, timeout.Token])!;
+                if (run == 2)
+                    await store.UpdateFolderSyncStateAsync(folder.Id, 123, 2, 0,
+                        DateTimeOffset.UtcNow.AddMinutes(-31), fullSync: true, serverMessageCount: 1);
+                var unread = await (Task<int>)sync.Invoke(service, [account, folder, client.Inbox, null, timeout.Token, run == 3, false, run == 5])!;
                 Check(unread == 0);
+                if (run == 3)
+                {
+                    Check(await store.GetMessageAsync(original.Id) is
+                        { IsRead: true, Subject: "Cached subject", Preview: "Cached preview", ThreadReferences: "root@example.test\nparent@example.test" });
+                    Check((await store.GetBodyAsync(original.Id))?.Text == "Cached body");
+                }
+                else if (run == 4)
+                {
+                    Check(await store.GetMessageAsync(original.Id) is null);
+                    // Restore the cache row to verify the IDLE-triggered path with no count change.
+                    await store.UpsertMessageAsync(original);
+                }
             }
             await client.DisconnectAsync(true, timeout.Token);
             await server;
@@ -501,17 +525,16 @@ internal static class Program
             }
         }
 
-        Check(fetches.Count == 2 && fetches[0].Contains("HEADER.FIELDS (", StringComparison.Ordinal) &&
+        Check(searchesByPass.SequenceEqual([1, 0, 1, 1, 1, 1]));
+        Check(fetches.Count == 3 && fetches[0].Contains("HEADER.FIELDS (", StringComparison.Ordinal) &&
             fetches[0].Contains("REFERENCES", StringComparison.OrdinalIgnoreCase) &&
             fetches[0].Contains("IN-REPLY-TO", StringComparison.OrdinalIgnoreCase));
-        Check(fetches[1] == "UID FETCH 1 FLAGS");
+        Check(fetches.Skip(1).All(command => command == "UID FETCH 1 FLAGS"));
         Check(fetches.All(command => !command.Contains("BODYSTRUCTURE", StringComparison.Ordinal) &&
             !command.Contains("PREVIEW", StringComparison.Ordinal) &&
             !command.Contains("BODY.PEEK[TEXT", StringComparison.Ordinal)));
-        Check(await store.GetMessageAsync(original.Id) is
-            { IsRead: true, Subject: "Cached subject", Preview: "Cached preview", ThreadReferences: "root@example.test\nparent@example.test" });
-        Check((await store.GetBodyAsync(original.Id))?.Text == "Cached body");
-        Console.WriteLine("IMAP conversation backfill fetches headers once and preserves cached content.");
+        Check((await store.GetMessagesAsync(folder.Id, null)).Count == 0);
+        Console.WriteLine("IMAP backfill preserves cached content and detects external deletions without rechecking all flags.");
 
         async Task ServeAsync()
         {
@@ -531,14 +554,16 @@ internal static class Program
                 }
                 else if (command.StartsWith("EXAMINE ", StringComparison.Ordinal))
                 {
-                    await writer.WriteLineAsync("* 1 EXISTS");
+                    searchesByPass.Add(0);
+                    await writer.WriteLineAsync(searchesByPass.Count >= 5 ? "* 0 EXISTS" : "* 1 EXISTS");
                     await writer.WriteLineAsync("* 0 RECENT");
                     await writer.WriteLineAsync("* OK [UIDVALIDITY 123] Current generation");
                     await writer.WriteLineAsync("* OK [UIDNEXT 2] Next UID");
                 }
                 else if (command.StartsWith("UID SEARCH ", StringComparison.Ordinal))
                 {
-                    await writer.WriteLineAsync("* SEARCH 1");
+                    searchesByPass[^1]++;
+                    await writer.WriteLineAsync(searchesByPass.Count >= 5 ? "* SEARCH" : "* SEARCH 1");
                 }
                 else if (command.StartsWith("UID FETCH ", StringComparison.Ordinal))
                 {
@@ -574,6 +599,267 @@ internal static class Program
                     return;
             }
         }
+    }
+
+    private static async Task CheckImapIncrementalSyncAsync(SqliteMailStore store, MailAccount account)
+    {
+        var folder = new MailFolder { AccountId = account.Id, FullName = "INBOX", Role = FolderRole.Inbox };
+        folder.Id = await store.SaveFolderAsync(folder);
+        await store.PrepareFolderSyncAsync(folder.Id, 123, reset: false);
+        var fullAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await store.UpdateFolderSyncStateAsync(folder.Id, 123, 5, 100, fullAt, fullSync: true, serverMessageCount: 3);
+        await store.UpsertMessagesAsync(Enumerable.Range(1, 4).Select(uid => new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = (uint)uid, Subject = $"Cached {uid}",
+            ThreadReferences = "",
+        }).ToArray());
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var client = new MailKit.Net.Imap.ImapClient();
+        var commandsByPass = new List<List<string>>();
+        var server = ServeAsync();
+        try
+        {
+            await client.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port,
+                MailKit.Security.SecureSocketOptions.None, timeout.Token);
+            await client.EnableQuickResyncAsync(timeout.Token);
+            var service = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
+            var sync = typeof(ImapMailService).GetMethod("SyncFolderCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            for (var pass = 0; pass < 4; pass++)
+            {
+                try
+                {
+                    var unread = await (Task<int>)sync.Invoke(service, [account, folder, client.Inbox, null, timeout.Token, false, true, false])!;
+                    Check(pass != 2 && unread == (pass == 3 ? 1 : 0));
+                }
+                catch (InvalidOperationException ex) when (pass == 2 &&
+                    ex.Message.Contains("incomplete mail summaries", StringComparison.Ordinal))
+                {
+                    Check(await store.GetFolderAsync(folder.Id) is { UidNext: 5, HighestModSeq: 103 });
+                }
+            }
+
+            await client.DisconnectAsync(true, timeout.Token);
+            await server;
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try
+            {
+                await server;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                // A failed assertion may interrupt the fixture connection before logout.
+            }
+        }
+
+        Check(commandsByPass[0].Count == 1 && commandsByPass[0][0].Contains("CHANGEDSINCE 100 VANISHED", StringComparison.Ordinal));
+        Check(commandsByPass[1].Count == 0);
+        Check(commandsByPass[2].Count == 4 && commandsByPass[2][3].StartsWith("UID SEARCH ", StringComparison.Ordinal));
+        Check(commandsByPass[3].Count == 3 && commandsByPass[3][0].Contains("CHANGEDSINCE 103 VANISHED", StringComparison.Ordinal));
+        Check(commandsByPass[3][1].StartsWith("UID SEARCH ", StringComparison.Ordinal) &&
+            (commandsByPass[3][1].Contains("UID 5", StringComparison.Ordinal) || commandsByPass[3][1].Contains("5:5", StringComparison.Ordinal)));
+        Check(commandsByPass[3][2].StartsWith("UID FETCH 5 ", StringComparison.Ordinal));
+
+        var rows = await store.GetMessagesAsync(folder.Id, null);
+        Check(rows.Select(message => message.Uid).ToHashSet().SetEquals([1u, 4u, 5u]));
+        Check(rows.Single(message => message.Uid == 1) is { IsRead: true, IsFlagged: true });
+        Check(rows.Single(message => message.Uid == 5) is { Subject: "New message", IsRead: false });
+        Check(await store.GetFolderAsync(folder.Id) is { UidNext: 6, HighestModSeq: 104, TotalCount: 3 } saved &&
+            saved.LastFullSyncAt == fullAt);
+        Console.WriteLine("Incremental IMAP sync reads changed flags, expunges and new UIDs without scanning the full folder.");
+
+        async Task ServeAsync()
+        {
+            const string capabilities = "IMAP4rev1 ENABLE CONDSTORE QRESYNC UNSELECT";
+            using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+            await using var stream = peer.GetStream();
+            using var reader = new StreamReader(stream);
+            await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
+            await writer.WriteLineAsync($"* PREAUTH [CAPABILITY {capabilities}] Fixture session");
+            while (await reader.ReadLineAsync(timeout.Token) is { } line)
+            {
+                var separator = line.IndexOf(' ');
+                var tag = line[..separator];
+                var command = line[(separator + 1)..];
+                var status = "OK";
+                if (command.StartsWith("LIST ", StringComparison.Ordinal))
+                    await writer.WriteLineAsync("* LIST (\\HasNoChildren) \"/\" \"INBOX\"");
+                else if (command == "CAPABILITY")
+                    await writer.WriteLineAsync($"* CAPABILITY {capabilities}");
+                else if (command == "ENABLE QRESYNC CONDSTORE")
+                    await writer.WriteLineAsync("* ENABLED QRESYNC CONDSTORE");
+                else if (command.StartsWith("EXAMINE ", StringComparison.Ordinal))
+                {
+                    commandsByPass.Add([]);
+                    var arrivals = commandsByPass.Count >= 3;
+                    await writer.WriteLineAsync(arrivals ? "* 4 EXISTS" : "* 3 EXISTS");
+                    await writer.WriteLineAsync("* OK [UIDVALIDITY 123] Current generation");
+                    await writer.WriteLineAsync(arrivals ? "* OK [UIDNEXT 6] Next UID" : "* OK [UIDNEXT 5] Next UID");
+                    await writer.WriteLineAsync(arrivals ? "* OK [HIGHESTMODSEQ 104] Changes" : "* OK [HIGHESTMODSEQ 103] Changes");
+                    status = "OK [READ-ONLY]";
+                }
+                else if (command.StartsWith("UID FETCH ", StringComparison.Ordinal))
+                {
+                    commandsByPass[^1].Add(command);
+                    if (command.Contains("CHANGEDSINCE 100 VANISHED", StringComparison.Ordinal))
+                    {
+                        await writer.WriteLineAsync("* VANISHED (EARLIER) 2");
+                        await writer.WriteLineAsync("* 1 FETCH (UID 1 FLAGS (\\Seen \\Flagged) MODSEQ (101))");
+                        await writer.WriteLineAsync("* 2 FETCH (UID 3 FLAGS (\\Deleted) MODSEQ (103))");
+                    }
+                    else if (commandsByPass.Count == 4 && command.StartsWith("UID FETCH 5 ", StringComparison.Ordinal))
+                    {
+                        await writer.WriteLineAsync("* 4 FETCH (UID 5 FLAGS () ENVELOPE (NIL \"New message\" NIL NIL NIL NIL NIL NIL NIL \"<new@example.test>\") BODY[HEADER.FIELDS (REFERENCES)] {2}");
+                        await writer.WriteAsync("\r\n");
+                        await writer.WriteLineAsync(")");
+                    }
+                }
+                else if (command.StartsWith("UID SEARCH ", StringComparison.Ordinal))
+                {
+                    commandsByPass[^1].Add(command);
+                    await writer.WriteLineAsync("* SEARCH 5");
+                }
+                else if (command == "LOGOUT")
+                    await writer.WriteLineAsync("* BYE Fixture finished");
+                else if (command != "UNSELECT")
+                    throw new InvalidOperationException($"Unexpected IMAP fixture command: {command}");
+
+                await writer.WriteLineAsync($"{tag} {status} Fixture command complete");
+                if (command == "LOGOUT")
+                    return;
+            }
+        }
+    }
+
+    private static async Task CheckImapIdleAsync(string unsolicitedResponse, bool requiresReconciliation)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        using var client = new MailKit.Net.Imap.ImapClient();
+        var wakeups = 0;
+        var sawDone = false;
+        var server = ServeAsync();
+        try
+        {
+            await client.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port,
+                MailKit.Security.SecureSocketOptions.None, timeout.Token);
+            var watch = typeof(ImapMailService).GetMethod("WatchInboxCoreAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+            await (Task)watch.Invoke(null, [client, null, (Action<bool>)(reconcile =>
+            {
+                Check(reconcile == requiresReconciliation);
+                wakeups++;
+                stop.Cancel();
+            }), stop.Token])!;
+            await client.DisconnectAsync(true, timeout.Token);
+            await server;
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try
+            {
+                await server;
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                // A failed assertion may interrupt the fixture connection before logout.
+            }
+        }
+
+        Check(wakeups == 1 && sawDone);
+        Console.WriteLine(requiresReconciliation
+            ? "IMAP IDLE requests reconciliation when a message is removed."
+            : "IMAP IDLE wakes on new Inbox mail and exits via DONE without polling.");
+
+        async Task ServeAsync()
+        {
+            using var peer = await listener.AcceptTcpClientAsync(timeout.Token);
+            await using var stream = peer.GetStream();
+            using var reader = new StreamReader(stream);
+            await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
+            await writer.WriteLineAsync("* PREAUTH [CAPABILITY IMAP4rev1 IDLE] Fixture session");
+            while (await reader.ReadLineAsync(timeout.Token) is { } line)
+            {
+                var separator = line.IndexOf(' ');
+                var tag = line[..separator];
+                var command = line[(separator + 1)..];
+                var status = "OK";
+                if (command.StartsWith("LIST ", StringComparison.Ordinal))
+                    await writer.WriteLineAsync("* LIST (\\HasNoChildren) \"/\" \"INBOX\"");
+                else if (command == "CAPABILITY")
+                    await writer.WriteLineAsync("* CAPABILITY IMAP4rev1 IDLE");
+                else if (command.StartsWith("EXAMINE ", StringComparison.Ordinal))
+                {
+                    await writer.WriteLineAsync("* 1 EXISTS");
+                    await writer.WriteLineAsync("* OK [UIDVALIDITY 123] Current generation");
+                    await writer.WriteLineAsync("* OK [UIDNEXT 2] Next UID");
+                    status = "OK [READ-ONLY]";
+                }
+                else if (command == "IDLE")
+                {
+                    await writer.WriteLineAsync("+ idling");
+                    await writer.WriteLineAsync(unsolicitedResponse);
+                    sawDone = await reader.ReadLineAsync(timeout.Token) == "DONE";
+                    Check(sawDone);
+                }
+                else if (command == "LOGOUT")
+                    await writer.WriteLineAsync("* BYE Fixture finished");
+                else
+                    throw new InvalidOperationException($"Unexpected IMAP IDLE fixture command: {command}");
+
+                await writer.WriteLineAsync($"{tag} {status} Fixture command complete");
+                if (command == "LOGOUT")
+                    return;
+            }
+        }
+    }
+
+    private static async Task CheckMailScheduleAsync()
+    {
+        var store = new SqliteMailStore(Path.Combine(AppPaths.DataDirectory, "schedule.db"));
+        await store.InitializeAsync();
+        var automatic = new MailAccount { EmailAddress = "automatic@example.test", UseImapIdle = false };
+        var scheduledOnly = new MailAccount
+        {
+            EmailAddress = "scheduled@example.test", CheckMailOnStartup = false, CheckMailIntervalMinutes = 23, UseImapIdle = false,
+        };
+        var manualOnly = new MailAccount
+        {
+            EmailAddress = "manual@example.test", CheckMailOnStartup = false, CheckMailPeriodically = false, UseImapIdle = false,
+        };
+        foreach (var account in new[] { automatic, scheduledOnly, manualOnly })
+            await store.SaveAccountAsync(account);
+        Check(await store.GetAccountAsync(automatic.Id) is { CheckMailOnStartup: true, CheckMailPeriodically: true, CheckMailIntervalMinutes: 10 });
+        Check(await store.GetAccountAsync(scheduledOnly.Id) is { CheckMailOnStartup: false, CheckMailIntervalMinutes: 23, UseImapIdle: false });
+        Check(await store.GetAccountAsync(manualOnly.Id) is { CheckMailPeriodically: false });
+
+        var sync = DispatchProxy.Create<IMailService, ScheduleProbe>();
+        var recorder = (ScheduleProbe)sync;
+        using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
+        await vm.InitializeAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (vm.IsSyncing)
+            await Task.Delay(20, timeout.Token);
+        Check(recorder.Checks.SequenceEqual([(automatic.Id, false)]));
+
+        var timerEntries = (Dictionary<Guid, DateTimeOffset>)typeof(MainViewModel)
+            .GetField("_nextMailChecks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+        Check(timerEntries.Keys.ToHashSet().SetEquals([automatic.Id, scheduledOnly.Id]));
+        timerEntries[scheduledOnly.Id] = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var due = typeof(MainViewModel).GetMethod("SyncDueAccountsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)due.Invoke(vm, null)!;
+        Check(recorder.Checks.SequenceEqual([(automatic.Id, false), (scheduledOnly.Id, false)]));
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Check(recorder.Checks.Skip(2).ToHashSet().SetEquals([(automatic.Id, true), (scheduledOnly.Id, true), (manualOnly.Id, true)]));
+        Console.WriteLine("Mail schedules startup, periodic and manual checks independently per account.");
     }
 
     private static async Task CheckConversations(SqliteMailStore store, MailAccount account, MailFolder inbox)
@@ -692,12 +978,103 @@ internal static class Program
         });
     }
 
+    private static async Task CheckMicrosoftOAuthAsync(SqliteMailStore store, MailAccount legacy)
+    {
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = AppPaths.DatabasePath,
+        }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE Accounts DROP COLUMN MicrosoftClientId;";
+            await command.ExecuteNonQueryAsync();
+        }
+        await store.InitializeAsync();
+        Check(await store.GetAccountAsync(legacy.Id) is { MicrosoftClientId: null } preserved &&
+            preserved.EmailAddress == legacy.EmailAddress);
+        var account = new MailAccount
+        {
+            MicrosoftClientId = Guid.NewGuid(), EmailAddress = "fixture@outlook.com", UserName = "fixture@outlook.com",
+            ImapHost = "outlook.office365.com", SmtpHost = "smtp-mail.outlook.com", SmtpPort = 587, SmtpUseSsl = false,
+        };
+        await store.SaveAccountAsync(account);
+        var roundTrip = (await store.GetAccountAsync(account.Id))!;
+        Check(roundTrip.MicrosoftClientId == account.MicrosoftClientId && MicrosoftMailOAuth.SupportsServers(roundTrip));
+
+        var folder = new MailFolder { AccountId = account.Id, FullName = "INBOX", Role = FolderRole.Inbox };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var messageId = await store.UpsertMessageAsync(new MessageSummary { AccountId = account.Id, FolderId = folder.Id, Uid = 1 });
+        var joined = (await store.GetUnifiedInboxAsync(null)).Single(message => message.Message.Id == messageId);
+        Check(joined.Account.MicrosoftClientId == account.MicrosoftClientId && joined.Folder.FullName == "INBOX");
+
+        var mailKit = DispatchProxy.Create<MailKit.IMailService, AuthenticationProbe>();
+        var recorder = (AuthenticationProbe)mailKit;
+        await MicrosoftMailOAuth.AuthenticateAsync(mailKit, roundTrip, "fixture-token", CancellationToken.None);
+        Check(recorder.Method == "XOAUTH2");
+        await MicrosoftMailOAuth.AuthenticateAsync(mailKit, legacy, "fixture-password", CancellationToken.None);
+        Check(recorder.Method == "password");
+
+        var credentials = new Credentials();
+        var editor = new AccountEditorViewModel(store, credentials, DispatchProxy.Create<IMailService, PartialSync>(),
+            new MicrosoftMailOAuth(credentials));
+        editor.Load(null);
+        editor.EmailAddress = "fixture@outlook.com";
+        Check(editor.UseMicrosoftOAuth && editor.SmtpHost == "smtp-mail.outlook.com");
+        await editor.SaveCommand.ExecuteAsync(null);
+        Check(editor.SavedAccount is null && editor.StatusMessage.Contains("application (client) ID", StringComparison.Ordinal));
+
+        roundTrip.SmtpHost = "unrelated.example.test";
+        try
+        {
+            await MicrosoftMailOAuth.AuthenticateAsync(mailKit, roundTrip, "fixture-token", CancellationToken.None);
+            Check(false);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("requires the Outlook", StringComparison.Ordinal))
+        {
+            Check(recorder.Method == "password");
+        }
+
+        await store.DeleteAccountAsync(account.Id);
+        Console.WriteLine("Microsoft OAuth account settings round-trip and XOAUTH2 is restricted to Microsoft mail servers.");
+    }
+
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)
     {
         if (!success)
         {
             throw new InvalidOperationException($"Regression check failed: {assertion}");
         }
+    }
+}
+
+public class ScheduleProbe : DispatchProxy
+{
+    public List<(Guid AccountId, bool ForceFullSync)> Checks { get; } = [];
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name == nameof(IMailService.SyncAccountAsync) && args is [MailAccount account, _, _, bool force, _])
+        {
+            Checks.Add((account.Id, force));
+            return Task.FromResult(new AccountSyncResult(0, []));
+        }
+
+        throw new NotSupportedException(method?.Name);
+    }
+}
+
+public class AuthenticationProbe : DispatchProxy
+{
+    public string? Method { get; private set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name != nameof(MailKit.IMailService.AuthenticateAsync))
+            throw new NotSupportedException(method?.Name);
+
+        Method = args?[0] is MailKit.Security.SaslMechanism mechanism ? mechanism.MechanismName : "password";
+        return Task.CompletedTask;
     }
 }
 

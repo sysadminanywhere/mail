@@ -12,7 +12,12 @@ public partial class AccountEditorWindow : Window
     {
         DataContext = viewModel;
         viewModel.RequestClose += OnRequestClose;
-        Closed += (_, _) => viewModel.RequestClose -= OnRequestClose;
+        Closing += (_, args) => args.Cancel = !viewModel.CanClose;
+        Closed += (_, _) =>
+        {
+            viewModel.CancelPendingSignIn();
+            viewModel.RequestClose -= OnRequestClose;
+        };
     }
 
     private async void OnEditSignatureClicked(object? sender, RoutedEventArgs e)

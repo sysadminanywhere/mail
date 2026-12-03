@@ -1,5 +1,6 @@
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
+using Mail.Infrastructure.Security;
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Net.Smtp;
@@ -14,17 +15,20 @@ namespace Mail.Infrastructure.Mail;
 public sealed class SmtpMailSender : IMailSender
 {
     private readonly ICredentialStore _credentials;
+    private readonly MicrosoftMailOAuth _microsoftOAuth;
     private readonly IMailStore _store;
     private readonly ILogger<SmtpMailSender> _logger;
 
     public SmtpMailSender(
         ICredentialStore credentials,
         IMailStore store,
-        ILogger<SmtpMailSender> logger)
+        ILogger<SmtpMailSender> logger,
+        MicrosoftMailOAuth? microsoftOAuth = null)
     {
         _credentials = credentials;
         _store = store;
         _logger = logger;
+        _microsoftOAuth = microsoftOAuth ?? new MicrosoftMailOAuth(credentials);
     }
 
     public async Task<bool> SendAsync(
@@ -39,8 +43,10 @@ public sealed class SmtpMailSender : IMailSender
         MailReplyThread? replyThread = null,
         string? htmlBody = null)
     {
-        var password = await _credentials.GetPasswordAsync(account.Id, cancellationToken)
-                       ?? throw new InvalidOperationException("No password is saved for this account.");
+        var credential = account.MicrosoftClientId is null
+            ? await _credentials.GetPasswordAsync(account.Id, cancellationToken)
+                ?? throw new InvalidOperationException("No password is saved for this account.")
+            : await _microsoftOAuth.GetAccessTokenAsync(account, cancellationToken);
 
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(account.DisplayName, account.EmailAddress));
@@ -85,7 +91,7 @@ public sealed class SmtpMailSender : IMailSender
             account.SmtpPort,
             account.SmtpUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
             cancellationToken);
-        await client.AuthenticateAsync(account.UserName, password, cancellationToken);
+        await MicrosoftMailOAuth.AuthenticateAsync(client, account, credential, cancellationToken);
         var format = FormatOptions.Default.Clone();
         format.HiddenHeaders.Add(HeaderId.Bcc);
         format.HiddenHeaders.Add(HeaderId.ResentBcc);
@@ -99,7 +105,12 @@ public sealed class SmtpMailSender : IMailSender
             _logger.LogDebug(ex, "Could not close the SMTP session after the message was accepted");
         }
 
-        return await TrySaveToSentAsync(account, password, message, cancellationToken);
+        // Exchange Online saves authenticated SMTP submissions in Sent Items.
+        if (account.MicrosoftClientId is not null &&
+            account.SmtpHost.Equals("smtp.office365.com", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return await TrySaveToSentAsync(account, credential, message, cancellationToken);
     }
 
     private static void AddRecipients(InternetAddressList target, string? addresses)
@@ -124,7 +135,7 @@ public sealed class SmtpMailSender : IMailSender
 
     private async Task<bool> TrySaveToSentAsync(
         MailAccount account,
-        string password,
+        string credential,
         MimeMessage message,
         CancellationToken cancellationToken)
     {
@@ -136,7 +147,7 @@ public sealed class SmtpMailSender : IMailSender
                 account.ImapPort,
                 account.ImapUseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
                 cancellationToken);
-            await client.AuthenticateAsync(account.UserName, password, cancellationToken);
+            await MicrosoftMailOAuth.AuthenticateAsync(client, account, credential, cancellationToken);
 
             IMailFolder? sent = null;
 

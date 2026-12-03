@@ -1,6 +1,10 @@
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security;
+using Microsoft.Win32;
 using SkiaSharp;
 
 namespace Mail.App.Services;
@@ -8,6 +12,30 @@ namespace Mail.App.Services;
 [SupportedOSPlatform("windows")]
 internal static class WindowsMailIndicators
 {
+    // Keep this ID in sync with the Start menu shortcut in the installer.
+    private const string AppUserModelId = "SysadminAnywhere.Mail";
+    private const string DisplayName = "Mail";
+
+    public static void SetProcessIdentity()
+    {
+        // Register the friendly name before Windows resolves this ID for an unpackaged build.
+        try
+        {
+            using var registration = Registry.CurrentUser.CreateSubKey($@"Software\Classes\AppUserModelId\{AppUserModelId}");
+            if (!string.Equals(registration.GetValue("DisplayName") as string, DisplayName, StringComparison.Ordinal))
+                registration.SetValue("DisplayName", DisplayName, RegistryValueKind.String);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException)
+        {
+            Debug.WriteLine($"Could not register the Mail notification name: {ex.Message}");
+            return;
+        }
+
+        var result = SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
+        if (result < 0)
+            Debug.WriteLine($"Could not set the Mail taskbar identity: 0x{result:X8}");
+    }
+
     public static readonly uint TaskbarButtonCreated = RegisterWindowMessage("TaskbarButtonCreated");
 
     public static void SetUnreadCount(nint window, int count, string description)
@@ -35,25 +63,43 @@ internal static class WindowsMailIndicators
 
     public static Task ShowNewMailAsync(string title, string message) => Task.Run(() =>
     {
-        const uint information = 0x1;
+        const uint userIcon = 0x4;
         const uint respectQuietTime = 0x80;
         const int cancelled = unchecked((int)0x800704C7);
-        var notification = (IUserNotification)new UserNotification();
+        var icon = ExtractMailIcon();
         try
         {
-            notification.SetBalloonInfo(title, message, information | respectQuietTime);
-            notification.SetIconInfo(0, title);
-            notification.SetBalloonRetry(10_000, 0, 0);
-            var result = notification.Show(0, 0);
-            // Windows also returns ERROR_CANCELLED when the notification expires.
-            if (result != cancelled)
-                Marshal.ThrowExceptionForHR(result);
+            var notification = (IUserNotification)new UserNotification();
+            try
+            {
+                notification.SetIconInfo(icon, DisplayName);
+                notification.SetBalloonInfo(title, message, userIcon | respectQuietTime);
+                notification.SetBalloonRetry(10_000, 0, 0);
+                var result = notification.Show(0, 0);
+                // Windows also returns ERROR_CANCELLED when the notification expires.
+                if (result != cancelled)
+                    Marshal.ThrowExceptionForHR(result);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(notification);
+            }
         }
         finally
         {
-            Marshal.ReleaseComObject(notification);
+            DestroyIcon(icon);
         }
     });
+
+    private static nint ExtractMailIcon()
+    {
+        // The build embeds Assets/Mail.ico as the first icon in the native executable.
+        var executable = Path.Combine(AppContext.BaseDirectory, "Mail.App.exe");
+        if (ExtractIconEx(executable, 0, out var icon, 0, 1) != 1 || icon == 0)
+            throw new Win32Exception("Could not load the Mail application icon.");
+
+        return icon;
+    }
 
     private static nint CreateBadgeIcon(int count)
     {
@@ -103,6 +149,12 @@ internal static class WindowsMailIndicators
         [PreserveSig]
         int Show(nint queryContinue, uint pollInterval);
     }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    [DllImport("shell32.dll", EntryPoint = "ExtractIconExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint ExtractIconEx(string fileName, int iconIndex, out nint largeIcon, nint smallIcon, uint count);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint RegisterWindowMessage(string name);

@@ -27,7 +27,17 @@ public sealed class MailAccount
 
     public string? SignatureRtf { get; set; }
 
+    public Guid? MicrosoftClientId { get; set; }
+
     public bool IsEnabled { get; set; } = true;
+
+    public bool CheckMailOnStartup { get; set; } = true;
+
+    public bool CheckMailPeriodically { get; set; } = true;
+
+    public int CheckMailIntervalMinutes { get; set; } = 10;
+
+    public bool UseImapIdle { get; set; } = true;
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 

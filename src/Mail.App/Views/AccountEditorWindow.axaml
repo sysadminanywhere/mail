@@ -20,12 +20,22 @@
                         <ColumnDefinition Width="16" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding DisplayName}" PlaceholderText="{loc:Loc DisplayName}" />
-                    <TextBox Grid.Column="2" Text="{Binding EmailAddress}" PlaceholderText="{loc:Loc EmailAddress}" />
+                    <TextBox Grid.Column="0" Text="{Binding DisplayName}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc DisplayName}" />
+                    <TextBox Grid.Column="2" Text="{Binding EmailAddress}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc EmailAddress}" />
                 </Grid>
-                <TextBox Margin="0,10,0,0" Text="{Binding UserName}" PlaceholderText="{loc:Loc UserName}" />
-                <TextBox Margin="0,10,0,0" Text="{Binding Password, Mode=TwoWay}" PasswordChar="•" PlaceholderText="{Binding PasswordHint}" />
-                <TextBlock Margin="0,6,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc AppPasswordHint}" TextWrapping="Wrap" />
+                <TextBox Margin="0,10,0,0" Text="{Binding UserName}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc UserName}" />
+                <CheckBox Margin="0,10,0,0" IsEnabled="{Binding !IsBusy}" IsVisible="{Binding SelectedProvider.SupportsMicrosoftOAuth, FallbackValue=False}"
+                          IsChecked="{Binding UseMicrosoftOAuth, Mode=TwoWay}" Content="{loc:Loc UseMicrosoftOAuth}" />
+                <StackPanel IsVisible="{Binding !UseMicrosoftOAuth}">
+                    <TextBox Margin="0,10,0,0" Text="{Binding Password, Mode=TwoWay}" PasswordChar="•" PlaceholderText="{Binding PasswordHint}" />
+                    <TextBlock Margin="0,6,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc AppPasswordHint}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding UseMicrosoftOAuth}" Margin="0,6,0,0" Spacing="6">
+                    <TextBox IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc MicrosoftClientId}"
+                             Text="{Binding MicrosoftClientId, Mode=TwoWay}" PlaceholderText="{loc:Loc MicrosoftClientId}" />
+                    <Button Classes="secondary" IsEnabled="{Binding !IsBusy}" Command="{Binding SignInWithMicrosoftCommand}"
+                            Content="{loc:Loc SignInWithMicrosoft}" />
+                </StackPanel>
                 <TextBlock Margin="0,18,0,4" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc IncomingMail}" />
                 <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
@@ -33,10 +43,10 @@
                         <ColumnDefinition Width="10" />
                         <ColumnDefinition Width="92" />
                     </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding ImapHost}" PlaceholderText="{loc:Loc ImapHost}" />
-                    <TextBox Grid.Column="2" Text="{Binding ImapPort}" PlaceholderText="{loc:Loc Port}" />
+                    <TextBox Grid.Column="0" Text="{Binding ImapHost}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc ImapHost}" />
+                    <TextBox Grid.Column="2" Text="{Binding ImapPort}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc Port}" />
                 </Grid>
-                <CheckBox Margin="0,10,0,0" Content="{loc:Loc UseSsl}" IsChecked="{Binding ImapUseSsl}" ToolTip.Tip="{loc:Loc UseSslHint}" />
+                <CheckBox Margin="0,10,0,0" Content="{loc:Loc UseSsl}" IsChecked="{Binding ImapUseSsl}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{loc:Loc UseSslHint}" />
                 <TextBlock Margin="0,18,0,4" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc OutgoingMail}" />
                 <Grid Margin="0,6,0,0">
                     <Grid.ColumnDefinitions>
@@ -44,10 +54,20 @@
                         <ColumnDefinition Width="10" />
                         <ColumnDefinition Width="92" />
                     </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding SmtpHost}" PlaceholderText="{loc:Loc SmtpHost}" />
-                    <TextBox Grid.Column="2" Text="{Binding SmtpPort}" PlaceholderText="{loc:Loc Port}" />
+                    <TextBox Grid.Column="0" Text="{Binding SmtpHost}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc SmtpHost}" />
+                    <TextBox Grid.Column="2" Text="{Binding SmtpPort}" IsEnabled="{Binding !IsBusy}" PlaceholderText="{loc:Loc Port}" />
                 </Grid>
-                <CheckBox Margin="0,10,0,0" Content="{loc:Loc UseSsl}" IsChecked="{Binding SmtpUseSsl}" ToolTip.Tip="{loc:Loc UseSslHint}" />
+                <CheckBox Margin="0,10,0,0" Content="{loc:Loc UseSsl}" IsChecked="{Binding SmtpUseSsl}" IsEnabled="{Binding !IsBusy}" ToolTip.Tip="{loc:Loc UseSslHint}" />
+                <TextBlock Margin="0,18,0,4" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc MailChecking}" />
+                <CheckBox Content="{loc:Loc CheckMailOnStartup}" IsChecked="{Binding CheckMailOnStartup, Mode=TwoWay}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <CheckBox Content="{loc:Loc CheckMailPeriodically}" IsChecked="{Binding CheckMailPeriodically, Mode=TwoWay}" />
+                    <NumericUpDown Width="86" Minimum="1" Maximum="1440" Increment="1" FormatString="0"
+                                   AutomationProperties.Name="{loc:Loc CheckMailInterval}"
+                                   IsEnabled="{Binding CheckMailPeriodically}" Value="{Binding CheckMailIntervalMinutes, Mode=TwoWay}" />
+                    <TextBlock VerticalAlignment="Center" Text="{loc:Loc CheckMailMinutes}" />
+                </StackPanel>
+                <CheckBox Content="{loc:Loc UseImapIdle}" IsChecked="{Binding UseImapIdle, Mode=TwoWay}" />
                 <TextBlock Margin="0,18,0,4" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc AccountColor}" />
                 <ComboBox Margin="0,6,0,0" AutomationProperties.Name="{loc:Loc AccountColor}" ItemsSource="{Binding ColorOptions}" SelectedItem="{Binding Color, Mode=TwoWay}">
                     <ComboBox.ItemTemplate>
@@ -70,10 +90,10 @@
         </ScrollViewer>
         <Border Classes="actionBar" Grid.Row="2">
             <Grid>
-                <Button Classes="secondary" HorizontalAlignment="Left" Command="{Binding TestConnectionCommand}" Content="{loc:Loc TestConnection}" />
+                <Button Classes="secondary" HorizontalAlignment="Left" IsEnabled="{Binding !IsBusy}" Command="{Binding TestConnectionCommand}" Content="{loc:Loc TestConnection}" />
                 <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
                     <Button Classes="secondary" Margin="0,0,8,0" Command="{Binding CancelCommand}" Content="{loc:Loc Cancel}" />
-                    <Button Classes="primary" Command="{Binding SaveCommand}" Content="{loc:Loc Save}" />
+                    <Button Classes="primary" IsEnabled="{Binding !IsBusy}" Command="{Binding SaveCommand}" Content="{loc:Loc Save}" />
                 </StackPanel>
             </Grid>
         </Border>

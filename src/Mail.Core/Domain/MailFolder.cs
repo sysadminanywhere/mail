@@ -22,4 +22,10 @@ public sealed class MailFolder
     public int TotalCount { get; set; }
 
     public DateTimeOffset? LastSyncedAt { get; set; }
+
+    public ulong HighestModSeq { get; set; }
+
+    public DateTimeOffset? LastFullSyncAt { get; set; }
+
+    public int? ServerMessageCount { get; set; }
 }

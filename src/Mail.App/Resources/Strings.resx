@@ -187,6 +187,7 @@ Subject: {2}</value></data>
   <data name="FormatItalic" xml:space="preserve"><value>Italic</value></data>
   <data name="FormatNumbering" xml:space="preserve"><value>Numbered list</value></data>
   <data name="FormatUnderline" xml:space="preserve"><value>Underline</value></data>
+  <data name="NewMailNotificationTitle" xml:space="preserve"><value>New mail</value></data>
   <data name="NewMailNotification" xml:space="preserve"><value>New unread mail: {0}</value></data>
   <data name="UnreadInboxBadge" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
   <data name="UnreadInboxCount" xml:space="preserve"><value>Unread inbox messages: {0}</value></data>
@@ -254,4 +255,18 @@ Subject: {2}</value></data>
   <data name="ReadNewerMessage" xml:space="preserve"><value>Newer message</value></data>
   <data name="MarkConversationRead" xml:space="preserve"><value>Mark conversation as read</value></data>
   <data name="ConversationListCounts" xml:space="preserve"><value>Conversations {0:N0} · Messages {1:N0}</value></data>
+  <data name="UseMicrosoftOAuth" xml:space="preserve"><value>Use Microsoft sign-in (OAuth)</value></data>
+  <data name="MicrosoftClientId" xml:space="preserve"><value>Microsoft Entra application (client) ID</value></data>
+  <data name="SignInWithMicrosoft" xml:space="preserve"><value>Sign in with Microsoft</value></data>
+  <data name="MicrosoftSignInPending" xml:space="preserve"><value>Finish signing in in your browser.</value></data>
+  <data name="MicrosoftSignInComplete" xml:space="preserve"><value>Signed in. Save the account to keep this connection.</value></data>
+  <data name="MicrosoftSignInCanceled" xml:space="preserve"><value>Microsoft sign-in was canceled or timed out.</value></data>
+  <data name="MicrosoftClientIdRequired" xml:space="preserve"><value>Enter the application (client) ID from your Microsoft Entra registration.</value></data>
+  <data name="MicrosoftServersRequired" xml:space="preserve"><value>Select the Outlook.com or Microsoft 365 mail settings for Microsoft sign-in.</value></data>
+  <data name="MailChecking" xml:space="preserve"><value>Checking mail</value></data>
+  <data name="CheckMailOnStartup" xml:space="preserve"><value>Check for new messages at startup</value></data>
+  <data name="CheckMailPeriodically" xml:space="preserve"><value>Check for new messages every</value></data>
+  <data name="CheckMailInterval" xml:space="preserve"><value>Mail check interval in minutes</value></data>
+  <data name="CheckMailMinutes" xml:space="preserve"><value>min</value></data>
+  <data name="UseImapIdle" xml:space="preserve"><value>Allow immediate server notifications (IMAP IDLE)</value></data>
 </root>

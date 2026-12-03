@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Mail.Core;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
+using Mail.Infrastructure.Security;
 using MailKit;
 using MailKit.Net.Imap;
 using MailKit.Net.Smtp;
@@ -22,26 +23,31 @@ namespace Mail.Infrastructure.Mail;
 public sealed class ImapMailService : IMailService
 {
     private const int FetchChunkSize = 100;
+    private static readonly TimeSpan FullSyncInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan QuickResyncFullSyncInterval = TimeSpan.FromDays(1);
     private const long MaxCachedAttachmentSize = 25 * 1024 * 1024;
 
     private readonly IMailStore _store;
     private readonly ICredentialStore _credentials;
+    private readonly MicrosoftMailOAuth _microsoftOAuth;
     private readonly ILogger<ImapMailService> _logger;
+    private readonly SemaphoreSlim _folderSyncGate = new(1, 1);
 
     public ImapMailService(
         IMailStore store,
         ICredentialStore credentials,
-        ILogger<ImapMailService> logger)
+        ILogger<ImapMailService> logger,
+        MicrosoftMailOAuth? microsoftOAuth = null)
     {
         _store = store;
         _credentials = credentials;
         _logger = logger;
+        _microsoftOAuth = microsoftOAuth ?? new MicrosoftMailOAuth(credentials);
     }
 
     public async Task<long> CreateFolderAsync(MailAccount account, string name, CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var root = client.GetFolder(client.PersonalNamespaces.FirstOrDefault()
             ?? throw new InvalidOperationException("The server did not provide a personal folder namespace."));
         ValidateFolderName(name, root.DirectorySeparator);
@@ -64,8 +70,7 @@ public sealed class ImapMailService : IMailService
             throw new InvalidOperationException("Select a regular folder in this account.");
         }
 
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
         if (DetectRole(serverFolder) != FolderRole.Other)
         {
@@ -100,6 +105,9 @@ public sealed class ImapMailService : IMailService
         string password,
         CancellationToken cancellationToken = default)
     {
+        if (account.MicrosoftClientId is not null && !MicrosoftMailOAuth.SupportsServers(account))
+            return new MailConnectionTestResult(false, false, "Microsoft OAuth requires the Outlook or Microsoft 365 mail servers.");
+
         var imapOk = false;
         var smtpOk = false;
         var errors = new List<string>();
@@ -112,7 +120,7 @@ public sealed class ImapMailService : IMailService
                 account.ImapPort,
                 Security(account.ImapUseSsl),
                 cancellationToken);
-            await client.AuthenticateAsync(account.UserName, password, cancellationToken);
+            await MicrosoftMailOAuth.AuthenticateAsync(client, account, password, cancellationToken);
             await client.DisconnectAsync(quit: true, cancellationToken);
             imapOk = true;
         }
@@ -129,7 +137,7 @@ public sealed class ImapMailService : IMailService
                 account.SmtpPort,
                 Security(account.SmtpUseSsl),
                 cancellationToken);
-            await client.AuthenticateAsync(account.UserName, password, cancellationToken);
+            await MicrosoftMailOAuth.AuthenticateAsync(client, account, password, cancellationToken);
             await client.DisconnectAsync(quit: true, cancellationToken);
             smtpOk = true;
         }
@@ -147,29 +155,26 @@ public sealed class ImapMailService : IMailService
     public async Task<AccountSyncResult> SyncAccountAsync(
         MailAccount account,
         IProgress<SyncProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool forceFullSync = false,
+        bool reconcileInbox = false)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        var quickResync = await TryEnableQuickResyncAsync(client, cancellationToken);
         var cachedFolders = await _store.GetFoldersAsync(account.Id, cancellationToken);
         var serverFolders = await GetServerFoldersAsync(client, cancellationToken);
         var folders = new List<(IMailFolder Server, MailFolder Entity)>();
 
         foreach (var serverFolder in serverFolders)
         {
-            var entity = await _store.GetFolderByFullNameAsync(
-                             account.Id,
-                             serverFolder.FullName,
-                             cancellationToken)
-                         ?? new MailFolder
-                         {
-                             AccountId = account.Id,
-                             FullName = serverFolder.FullName,
-                         };
-
-            entity.DisplayName = serverFolder.Name;
-            entity.Role = DetectRole(serverFolder);
+            // Upsert discovery metadata without overwriting a sync checkpoint.
+            var entity = new MailFolder
+            {
+                AccountId = account.Id,
+                FullName = serverFolder.FullName,
+                DisplayName = serverFolder.Name,
+                Role = DetectRole(serverFolder),
+            };
             await _store.SaveFolderAsync(entity, cancellationToken);
             folders.Add((serverFolder, entity));
         }
@@ -205,7 +210,10 @@ public sealed class ImapMailService : IMailService
                     entity,
                     serverFolder,
                     progress,
-                    cancellationToken);
+                    cancellationToken,
+                    forceFullSync,
+                    quickResync,
+                    reconcileInbox && entity.Role == FolderRole.Inbox);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -221,18 +229,96 @@ public sealed class ImapMailService : IMailService
         return new AccountSyncResult(newUnreadCount, failedFolders);
     }
 
+    public async Task WatchInboxAsync(
+        MailAccount account,
+        Action<bool> onInboxChanged,
+        bool checkForMissedMail,
+        CancellationToken cancellationToken)
+    {
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        if (!client.Capabilities.HasFlag(ImapCapabilities.Idle))
+            return;
+
+        var checkpoint = checkForMissedMail
+            ? await _store.GetFolderByFullNameAsync(account.Id, client.Inbox.FullName, cancellationToken)
+            : null;
+        await WatchInboxCoreAsync(client, checkpoint, onInboxChanged, cancellationToken);
+    }
+
+    private static async Task WatchInboxCoreAsync(
+        ImapClient client, MailFolder? checkpoint, Action<bool> onInboxChanged, CancellationToken cancellationToken)
+    {
+        var inbox = client.Inbox;
+        await inbox.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
+        if (checkpoint is { UidValidity: > 0, UidNext: > 0 })
+        {
+            var needsReconciliation = checkpoint.UidValidity != inbox.UidValidity ||
+                inbox.Count < checkpoint.ServerMessageCount;
+            if (needsReconciliation || inbox.UidNext?.Id > checkpoint.UidNext)
+                onInboxChanged(needsReconciliation);
+        }
+
+        var count = inbox.Count;
+        inbox.CountChanged += OnCountChanged;
+        inbox.MessageExpunged += OnMessageExpunged;
+        inbox.MessageFlagsChanged += OnFlagsChanged;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                using var done = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                using var abort = new CancellationTokenSource();
+                using var stop = done.Token.Register(() => abort.CancelAfter(TimeSpan.FromSeconds(5)));
+                done.CancelAfter(TimeSpan.FromMinutes(25));
+                await client.IdleAsync(done.Token, abort.Token);
+                if (!done.IsCancellationRequested)
+                    throw new IOException("The IMAP server ended the IDLE session.");
+            }
+        }
+        catch (ImapCommandException)
+        {
+            // Periodic checks still run if the server advertises IDLE but rejects it.
+        }
+        finally
+        {
+            inbox.CountChanged -= OnCountChanged;
+            inbox.MessageExpunged -= OnMessageExpunged;
+            inbox.MessageFlagsChanged -= OnFlagsChanged;
+        }
+
+        void OnCountChanged(object? sender, EventArgs args)
+        {
+            var previousCount = count;
+            count = inbox.Count;
+            if (count != previousCount)
+                onInboxChanged(count < previousCount);
+        }
+
+        void OnMessageExpunged(object? sender, MessageEventArgs args)
+        {
+            count = inbox.Count;
+            onInboxChanged(true);
+        }
+
+        void OnFlagsChanged(object? sender, MessageFlagsChangedEventArgs args)
+        {
+            if (args.Flags.HasFlag(MessageFlags.Deleted))
+                onInboxChanged(true);
+        }
+    }
+
     public async Task SyncFolderAsync(
         MailAccount account,
         MailFolder folder,
         IProgress<SyncProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
 
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        var quickResync = await TryEnableQuickResyncAsync(client, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
         progress?.Report(new SyncProgress(account.Id, folder.DisplayName, 0, 1, 0));
-        await SyncFolderCoreAsync(account, folder, serverFolder, progress, cancellationToken);
+        await SyncFolderCoreAsync(account, folder, serverFolder, progress, cancellationToken, false, quickResync, false);
         progress?.Report(new SyncProgress(account.Id, folder.DisplayName, 1, 1, 0));
     }
 
@@ -242,9 +328,8 @@ public sealed class ImapMailService : IMailService
         MessageSummary message,
         CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
 
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
         await serverFolder.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
 
@@ -276,8 +361,7 @@ public sealed class ImapMailService : IMailService
         Stream destination,
         CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var source = client.GetFolder(folder.FullName);
         await source.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
         EnsureCurrentUidValidity(folder, source);
@@ -293,8 +377,7 @@ public sealed class ImapMailService : IMailService
         Stream destination,
         CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var source = client.GetFolder(folder.FullName);
         await source.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
         EnsureCurrentUidValidity(folder, source);
@@ -337,8 +420,7 @@ public sealed class ImapMailService : IMailService
         MessageSummary message,
         CancellationToken cancellationToken = default)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var source = client.GetFolder(folder.FullName);
         await source.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
         EnsureCurrentUidValidity(folder, source);
@@ -536,9 +618,8 @@ public sealed class ImapMailService : IMailService
             return;
         }
 
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
 
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var source = client.GetFolder(folder.FullName);
         await source.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
 
@@ -572,8 +653,7 @@ public sealed class ImapMailService : IMailService
             throw new InvalidOperationException("Select a different folder in the same account.");
         }
 
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var sourceFolder = client.GetFolder(source.FullName);
         var destinationFolder = client.GetFolder(destination.FullName);
         if (destinationFolder.Attributes.HasFlag(FolderAttributes.NoSelect))
@@ -602,9 +682,8 @@ public sealed class ImapMailService : IMailService
         bool value,
         CancellationToken cancellationToken)
     {
-        var password = await GetPasswordAsync(account.Id, cancellationToken);
 
-        using var client = await ConnectImapAsync(account, password, cancellationToken);
+        using var client = await ConnectImapAsync(account, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
         await serverFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
         EnsureCurrentUidValidity(folder, serverFolder);
@@ -619,134 +698,306 @@ public sealed class ImapMailService : IMailService
         }
     }
 
+    private async Task<bool> TryEnableQuickResyncAsync(ImapClient client, CancellationToken cancellationToken)
+    {
+        if (!client.Capabilities.HasFlag(ImapCapabilities.QuickResync))
+            return false;
+
+        try
+        {
+            await client.EnableQuickResyncAsync(cancellationToken);
+            return true;
+        }
+        catch (ImapCommandException ex)
+        {
+            _logger.LogDebug(ex, "IMAP server rejected enabling QRESYNC");
+            return false;
+        }
+    }
+
     private async Task<int> SyncFolderCoreAsync(
         MailAccount account,
         MailFolder entity,
         IMailFolder serverFolder,
         IProgress<SyncProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool forceFullSync,
+        bool quickResync,
+        bool forceUidReconciliation)
     {
-        if (serverFolder.IsOpen)
-        {
-            await serverFolder.CloseAsync(expunge: false, cancellationToken);
-        }
-
-        await serverFolder.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
-
+        await _folderSyncGate.WaitAsync(cancellationToken);
         try
         {
-            var uidValidity = serverFolder.UidValidity;
-            var reset = entity.UidValidity != 0 && entity.UidValidity != uidValidity;
-            var firstNewUid = account.IsEnabled && entity.Role == FolderRole.Inbox &&
-                              !reset && entity.UidValidity != 0 ? entity.UidNext : 0;
-            var stored = (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken)).ToHashSet();
-            if (reset)
-                _logger.LogInformation("UIDVALIDITY changed for {Folder}, resetting cache", entity.FullName);
+            var checkpoint = await _store.GetFolderAsync(entity.Id, cancellationToken)
+                ?? throw new InvalidOperationException("The selected folder is no longer available.");
+            if (!string.Equals(checkpoint.FullName, serverFolder.FullName, StringComparison.Ordinal))
+                throw new InvalidOperationException("The folder was renamed during synchronization.");
 
-            // Old interrupted syncs can have messages without a known UID validity. Revalidate those
-            // once before marking their UIDs as safe to reuse. New batches can resume immediately.
-            if (reset || (entity.UidValidity == 0 && stored.Count == 0))
+            if (serverFolder.IsOpen)
+                await serverFolder.CloseAsync(expunge: false, cancellationToken);
+            await serverFolder.OpenAsync(FolderAccess.ReadOnly, cancellationToken);
+
+            try
             {
-                await _store.PrepareFolderSyncAsync(entity.Id, uidValidity, reset, cancellationToken);
-                entity.UidValidity = uidValidity;
-                entity.UidNext = 0;
-                if (reset)
-                    stored.Clear();
+                return await SyncOpenFolderAsync(account, checkpoint, serverFolder, progress, forceFullSync, quickResync, forceUidReconciliation, cancellationToken);
             }
-
-            var cached = entity.UidValidity == uidValidity && uidValidity != 0 ? stored : new HashSet<uint>();
-            var allUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted, cancellationToken);
-            // Only inbox and sent messages are used for conversations in the unified inbox.
-            var missingReferences = cached.Count > 0 && entity.Role is (FolderRole.Inbox or FolderRole.Sent)
-                ? (await _store.GetCachedMessageUidsAsync(entity.Id, cancellationToken, missingThreadReferences: true)).ToHashSet()
-                : [];
-            var pending = allUids.Where(uid => !cached.Contains(uid.Id)).ToArray();
-            if (cached.Count > 0)
+            finally
             {
-                var existing = allUids.Where(uid => cached.Contains(uid.Id)).ToArray();
-                var updates = new List<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)>();
-                var checkedCount = 0;
-                foreach (var group in existing.GroupBy(uid => missingReferences.Contains(uid.Id)))
-                {
-                    var updateRequest = group.Key
-                        ? new FetchRequest(MessageSummaryItems.Flags, [HeaderId.InReplyTo, HeaderId.References])
-                        : new FetchRequest(MessageSummaryItems.Flags);
-                    foreach (var chunk in group.Chunk(FetchChunkSize))
-                    {
-                        progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, checkedCount, existing.Length, CheckingFlags: true));
-                        var summaries = await serverFolder.FetchAsync(chunk, updateRequest, cancellationToken);
-                        updates.AddRange(summaries.Select(summary => (
-                            summary.UniqueId.Id,
-                            summary.Flags?.HasFlag(MessageFlags.Seen),
-                            summary.Flags?.HasFlag(MessageFlags.Flagged),
-                            group.Key && summary.Headers is { } headers ? GetThreadReferences(headers) : null)));
-                        checkedCount += chunk.Length;
-                    }
-                }
-
-                await _store.UpdateCachedMessagesAsync(entity.Id, uidValidity, updates, cancellationToken);
+                if (serverFolder.IsOpen && !cancellationToken.IsCancellationRequested)
+                    await serverFolder.CloseAsync(expunge: false, cancellationToken);
             }
-
-            var request = new FetchRequest(
-                MessageSummaryItems.Envelope
-                | MessageSummaryItems.Flags
-                | MessageSummaryItems.Size
-                | MessageSummaryItems.BodyStructure
-                | MessageSummaryItems.PreviewText
-                | MessageSummaryItems.References);
-
-            var fetched = 0;
-            var newUnreadCount = 0;
-            if (pending.Length > 0)
-                progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, 0, pending.Length));
-
-            foreach (var chunk in pending.Chunk(FetchChunkSize))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var summaries = await serverFolder.FetchAsync(chunk, request, cancellationToken);
-                var messages = summaries.OrderBy(summary => summary.UniqueId.Id)
-                    .Select(summary => MapSummary(account, entity, summary)).ToArray();
-                await _store.UpsertMessagesAsync(messages, cancellationToken);
-                fetched += messages.Length;
-                if (firstNewUid > 0)
-                    newUnreadCount += summaries.Count(summary => summary.UniqueId.Id >= firstNewUid &&
-                        summary.Flags.HasValue && !summary.Flags.Value.HasFlag(MessageFlags.Seen));
-
-                progress?.Report(new SyncProgress(account.Id, entity.DisplayName, 0, 1, fetched, pending.Length));
-            }
-
-            if (stored.Count > 0)
-            {
-                var serverUids = allUids.Select(uid => uid.Id).ToHashSet();
-                var removed = stored.Where(uid => !serverUids.Contains(uid)).ToArray();
-                if (removed.Length > 0)
-                    await _store.DeleteCachedMessagesAsync(entity.Id, removed, cancellationToken);
-            }
-
-            await _store.RefreshFolderCountsAsync(entity.Id, cancellationToken);
-            await _store.UpdateFolderSyncStateAsync(
-                entity.Id,
-                serverFolder.UidValidity,
-                serverFolder.UidNext?.Id ?? 0,
-                DateTimeOffset.UtcNow,
-                cancellationToken);
-
-            var refreshed = await _store.GetFolderAsync(entity.Id, cancellationToken);
-            if (refreshed is not null)
-            {
-                entity.UidValidity = refreshed.UidValidity;
-                entity.UidNext = refreshed.UidNext;
-                entity.UnreadCount = refreshed.UnreadCount;
-                entity.TotalCount = refreshed.TotalCount;
-                entity.LastSyncedAt = refreshed.LastSyncedAt;
-            }
-
-            return newUnreadCount;
         }
         finally
         {
-            await serverFolder.CloseAsync(expunge: false, cancellationToken);
+            _folderSyncGate.Release();
         }
+    }
+
+    private async Task<int> SyncOpenFolderAsync(
+        MailAccount account,
+        MailFolder checkpoint,
+        IMailFolder serverFolder,
+        IProgress<SyncProgress>? progress,
+        bool forceFullSync,
+        bool quickResync,
+        bool forceUidReconciliation,
+        CancellationToken cancellationToken)
+    {
+        // Only checkpoint the state observed when opening the folder. Later changes can be replayed.
+        var uidValidity = serverFolder.UidValidity;
+        var serverMessageCount = serverFolder.Count;
+        var uidNext = serverFolder.UidNext?.Id ?? 0;
+        var modSeq = serverFolder.Supports(FolderFeature.ModSequences) ? serverFolder.HighestModSeq : 0;
+        var reset = checkpoint.UidValidity != 0 && checkpoint.UidValidity != uidValidity;
+        var sameGeneration = checkpoint.UidValidity == uidValidity && uidValidity != 0;
+        var firstNewUid = account.IsEnabled && checkpoint.Role == FolderRole.Inbox && sameGeneration
+            ? checkpoint.UidNext : 0;
+        var now = DateTimeOffset.UtcNow;
+        var interval = quickResync && modSeq > 0 && checkpoint.HighestModSeq > 0
+            ? QuickResyncFullSyncInterval : FullSyncInterval;
+        var periodicFullSync = checkpoint.LastFullSyncAt is not { } lastFull || now - lastFull >= interval;
+        var fullSync = forceFullSync || !sameGeneration || checkpoint.UidNext == 0 ||
+            uidNext < checkpoint.UidNext || modSeq < checkpoint.HighestModSeq ||
+            (modSeq > 0 && checkpoint.HighestModSeq == 0) || periodicFullSync;
+
+        var reconcileUids = fullSync || forceUidReconciliation || checkpoint.ServerMessageCount is null ||
+            serverMessageCount < checkpoint.ServerMessageCount;
+
+        var missingReferences = sameGeneration && checkpoint.Role is (FolderRole.Inbox or FolderRole.Sent)
+            ? (await _store.GetCachedMessageUidsAsync(checkpoint.Id, cancellationToken, missingThreadReferences: true)).ToHashSet()
+            : [];
+        if (!reconcileUids && modSeq == checkpoint.HighestModSeq && uidNext == checkpoint.UidNext && missingReferences.Count == 0)
+            return 0;
+
+        var stored = (await _store.GetCachedMessageUidsAsync(checkpoint.Id, cancellationToken)).ToHashSet();
+        if (reset || (checkpoint.UidValidity == 0 && stored.Count == 0))
+        {
+            await _store.PrepareFolderSyncAsync(checkpoint.Id, uidValidity, reset, cancellationToken);
+            if (reset)
+                stored.Clear();
+        }
+
+        // Old interrupted syncs can have messages without a known UID validity. Revalidate them once.
+        var cached = sameGeneration ? stored : [];
+
+        HashSet<uint> removed = [];
+        HashSet<UniqueId> pending = [];
+        if (reconcileUids)
+        {
+            var allUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted, cancellationToken);
+            var serverUids = allUids.Select(uid => uid.Id).ToHashSet();
+            removed.UnionWith(stored.Where(uid => !serverUids.Contains(uid)));
+            pending.UnionWith(allUids.Where(uid => !cached.Contains(uid.Id)));
+
+            if (fullSync)
+            {
+                var existing = allUids.Where(uid => cached.Contains(uid.Id)).ToArray();
+                await RefreshCachedFlagsAsync(account, checkpoint, serverFolder, uidValidity, existing, missingReferences, removed, progress, cancellationToken);
+            }
+        }
+
+        if (!fullSync)
+        {
+            if (modSeq > checkpoint.HighestModSeq && checkpoint.HighestModSeq > 0 && checkpoint.UidNext > 1)
+            {
+                var oldUids = new UniqueIdRange(UniqueId.MinValue, new UniqueId(checkpoint.UidNext - 1));
+                var request = new FetchRequest(MessageSummaryItems.Flags) { ChangedSince = checkpoint.HighestModSeq };
+                IList<IMessageSummary>? changed = null;
+                serverFolder.MessagesVanished += OnVanished;
+                try
+                {
+                    changed = await serverFolder.FetchAsync(oldUids, request, cancellationToken);
+                }
+                catch (ImapCommandException ex)
+                {
+                    _logger.LogDebug(ex, "IMAP server rejected requesting changed flags for {Folder}", checkpoint.FullName);
+                }
+                finally
+                {
+                    serverFolder.MessagesVanished -= OnVanished;
+                }
+
+                if (changed is null)
+                    return await SyncOpenFolderAsync(account, checkpoint, serverFolder, progress, true, quickResync, forceUidReconciliation, cancellationToken);
+
+                var updates = new List<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)>();
+                foreach (var summary in changed)
+                {
+                    if (!summary.UniqueId.IsValid || summary.UniqueId.Id >= checkpoint.UidNext || summary.Flags is not { } flags)
+                        continue;
+
+                    var uid = summary.UniqueId.Id;
+                    if (flags.HasFlag(MessageFlags.Deleted))
+                        removed.Add(uid);
+                    else if (!cached.Contains(uid))
+                        pending.Add(summary.UniqueId);
+                    else
+                        updates.Add((uid, flags.HasFlag(MessageFlags.Seen), flags.HasFlag(MessageFlags.Flagged), null));
+                }
+
+                await _store.UpdateCachedMessagesAsync(checkpoint.Id, uidValidity, updates, cancellationToken);
+            }
+
+            if (!reconcileUids && uidNext > checkpoint.UidNext)
+            {
+                var newRange = new UniqueIdRange(new UniqueId(checkpoint.UidNext), new UniqueId(uidNext - 1));
+                var newUids = await serverFolder.SearchAsync(SearchQuery.NotDeleted.And(SearchQuery.Uids(newRange)), cancellationToken);
+                pending.UnionWith(newUids);
+                var live = newUids.Select(uid => uid.Id).ToHashSet();
+                removed.UnionWith(stored.Where(uid => uid >= checkpoint.UidNext && uid < uidNext && !live.Contains(uid)));
+            }
+
+            // A partial header response is retried independently of flag changes.
+            var needHeaders = missingReferences.Where(uid => !removed.Contains(uid)).Select(uid => new UniqueId(uid)).ToArray();
+            await RefreshCachedFlagsAsync(account, checkpoint, serverFolder, uidValidity, needHeaders, missingReferences, removed, progress, cancellationToken);
+        }
+
+        var newUnreadCount = await FetchPendingMessagesAsync(account, checkpoint, serverFolder,
+            pending.Where(uid => !removed.Contains(uid.Id)).OrderBy(uid => uid.Id).ToArray(),
+            firstNewUid, stored, removed, progress, cancellationToken);
+
+        var removedCached = removed.Where(stored.Contains).ToArray();
+        if (removedCached.Length > 0)
+            await _store.DeleteCachedMessagesAsync(checkpoint.Id, removedCached, cancellationToken);
+
+        await _store.RefreshFolderCountsAsync(checkpoint.Id, cancellationToken);
+        await _store.UpdateFolderSyncStateAsync(checkpoint.Id, uidValidity, uidNext, modSeq, now, fullSync, serverMessageCount, cancellationToken);
+        return newUnreadCount;
+
+        void OnVanished(object? sender, MessagesVanishedEventArgs args) =>
+            removed.UnionWith(args.UniqueIds.Select(uid => uid.Id));
+    }
+
+    private async Task RefreshCachedFlagsAsync(
+        MailAccount account,
+        MailFolder folder,
+        IMailFolder serverFolder,
+        uint uidValidity,
+        IReadOnlyList<UniqueId> existing,
+        HashSet<uint> missingReferences,
+        HashSet<uint> removed,
+        IProgress<SyncProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var updates = new List<(uint Uid, bool? IsRead, bool? IsFlagged, string? ThreadReferences)>();
+        var checkedCount = 0;
+        foreach (var group in existing.GroupBy(uid => missingReferences.Contains(uid.Id)))
+        {
+            var updateRequest = group.Key
+                ? new FetchRequest(MessageSummaryItems.Flags, [HeaderId.InReplyTo, HeaderId.References])
+                : new FetchRequest(MessageSummaryItems.Flags);
+            foreach (var chunk in group.Chunk(FetchChunkSize))
+            {
+                progress?.Report(new SyncProgress(account.Id, folder.DisplayName, 0, 1, checkedCount, existing.Count, CheckingFlags: true));
+                var requested = chunk.ToHashSet();
+                var summaries = await serverFolder.FetchAsync(chunk, updateRequest, cancellationToken);
+                var complete = summaries.Where(summary => requested.Contains(summary.UniqueId) && summary.Flags.HasValue).ToArray();
+                await ReconcileMissingUidsAsync(serverFolder, chunk, complete.Select(summary => summary.UniqueId),
+                    removed, cancellationToken);
+                foreach (var summary in complete)
+                {
+                    if (summary.Flags.GetValueOrDefault().HasFlag(MessageFlags.Deleted))
+                    {
+                        removed.Add(summary.UniqueId.Id);
+                        continue;
+                    }
+
+                    updates.Add((summary.UniqueId.Id, summary.Flags?.HasFlag(MessageFlags.Seen),
+                        summary.Flags?.HasFlag(MessageFlags.Flagged),
+                        group.Key && summary.Headers is { } headers ? GetThreadReferences(headers) : null));
+                }
+                checkedCount += chunk.Length;
+            }
+        }
+
+        await _store.UpdateCachedMessagesAsync(folder.Id, uidValidity, updates, cancellationToken);
+    }
+
+    private async Task<int> FetchPendingMessagesAsync(
+        MailAccount account,
+        MailFolder folder,
+        IMailFolder serverFolder,
+        IReadOnlyList<UniqueId> pending,
+        uint firstNewUid,
+        HashSet<uint> stored,
+        HashSet<uint> removed,
+        IProgress<SyncProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var request = new FetchRequest(
+            MessageSummaryItems.Envelope
+            | MessageSummaryItems.Flags
+            | MessageSummaryItems.Size
+            | MessageSummaryItems.BodyStructure
+            | MessageSummaryItems.PreviewText
+            | MessageSummaryItems.References);
+
+        var fetched = 0;
+        var newUnreadCount = 0;
+        if (pending.Count > 0)
+            progress?.Report(new SyncProgress(account.Id, folder.DisplayName, 0, 1, 0, pending.Count));
+
+        foreach (var chunk in pending.Chunk(FetchChunkSize))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var requested = chunk.ToHashSet();
+            var summaries = await serverFolder.FetchAsync(chunk, request, cancellationToken);
+            var complete = summaries.Where(summary => requested.Contains(summary.UniqueId) && summary.Flags.HasValue &&
+                (summary.Envelope is not null || summary.Flags.Value.HasFlag(MessageFlags.Deleted))).ToArray();
+            await ReconcileMissingUidsAsync(serverFolder, chunk, complete.Select(summary => summary.UniqueId),
+                removed, cancellationToken);
+
+            removed.UnionWith(complete.Where(summary => summary.Flags.GetValueOrDefault().HasFlag(MessageFlags.Deleted))
+                .Select(summary => summary.UniqueId.Id));
+            var messages = complete
+                .Where(summary => !removed.Contains(summary.UniqueId.Id))
+                .OrderBy(summary => summary.UniqueId.Id)
+                .Select(summary => MapSummary(account, folder, summary)).ToArray();
+            await _store.UpsertMessagesAsync(messages, cancellationToken);
+            fetched += messages.Length;
+            if (firstNewUid > 0)
+                newUnreadCount += messages.Count(message => message.Uid >= firstNewUid &&
+                    !message.IsRead && !stored.Contains(message.Uid));
+
+            progress?.Report(new SyncProgress(account.Id, folder.DisplayName, 0, 1, fetched, pending.Count));
+        }
+
+        return newUnreadCount;
+    }
+
+    private static async Task ReconcileMissingUidsAsync(
+        IMailFolder serverFolder, UniqueId[] requested, IEnumerable<UniqueId> complete, HashSet<uint> removed,
+        CancellationToken cancellationToken)
+    {
+        var missing = requested.Except(complete).ToArray();
+        if (missing.Length == 0)
+            return;
+
+        var stillPresent = await serverFolder.SearchAsync(SearchQuery.NotDeleted.And(SearchQuery.Uids(missing)), cancellationToken);
+        if (stillPresent.Count > 0)
+            throw new InvalidOperationException("The server returned incomplete mail summaries. Synchronization will retry.");
+
+        removed.UnionWith(missing.Select(uid => uid.Id));
     }
 
     private static MessageSummary MapSummary(
@@ -828,11 +1079,12 @@ public sealed class ImapMailService : IMailService
         return result.Values.ToList();
     }
 
-    private async Task<ImapClient> ConnectImapAsync(
-        MailAccount account,
-        string password,
-        CancellationToken cancellationToken)
+    private async Task<ImapClient> ConnectImapAsync(MailAccount account, CancellationToken cancellationToken)
     {
+        var password = account.MicrosoftClientId is null
+            ? await _credentials.GetPasswordAsync(account.Id, cancellationToken)
+                ?? throw new InvalidOperationException("No password is saved for this account.")
+            : await _microsoftOAuth.GetAccessTokenAsync(account, cancellationToken);
         var client = new ImapClient { Timeout = 30000 };
         try
         {
@@ -841,7 +1093,7 @@ public sealed class ImapMailService : IMailService
                 account.ImapPort,
                 Security(account.ImapUseSsl),
                 cancellationToken);
-            await client.AuthenticateAsync(account.UserName, password, cancellationToken);
+            await MicrosoftMailOAuth.AuthenticateAsync(client, account, password, cancellationToken);
             return client;
         }
         catch
@@ -849,12 +1101,6 @@ public sealed class ImapMailService : IMailService
             client.Dispose();
             throw;
         }
-    }
-
-    private async Task<string> GetPasswordAsync(Guid accountId, CancellationToken cancellationToken)
-    {
-        return await _credentials.GetPasswordAsync(accountId, cancellationToken)
-               ?? throw new InvalidOperationException("No password is saved for this account.");
     }
 
     private static SecureSocketOptions Security(bool useSsl) =>
