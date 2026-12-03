@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Mail.App.Localization;
@@ -7,8 +6,6 @@ using Mail.App.Services;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32;
-using InfoBarSeverity = Wpf.Ui.Controls.InfoBarSeverity;
 
 namespace Mail.App.ViewModels;
 
@@ -34,6 +31,8 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public string? DraftRichText { get; private set; }
 
+    public Func<string>? ReadBody { get; set; }
+
     public Func<(string? Html, string? RichText)>? ReadFormatting { get; set; }
 
     public ObservableCollection<MailAccount> Accounts { get; } = [];
@@ -47,7 +46,10 @@ public sealed partial class ComposeViewModel : ObservableObject
     private bool isSavedDraft;
 
     [ObservableProperty]
-    private bool areCopyRecipientsExpanded;
+    private bool isCcVisible;
+
+    [ObservableProperty]
+    private bool isBccVisible;
 
     [ObservableProperty]
     private MailAccount? selectedAccount;
@@ -93,7 +95,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         To = draft?.To ?? to;
         Cc = draft?.Cc ?? cc ?? string.Empty;
         Bcc = draft?.Bcc ?? string.Empty;
-        AreCopyRecipientsExpanded = !string.IsNullOrWhiteSpace(Cc) || !string.IsNullOrWhiteSpace(Bcc);
+        IsCcVisible = !string.IsNullOrWhiteSpace(Cc);
+        IsBccVisible = !string.IsNullOrWhiteSpace(Bcc);
         Subject = draft?.Subject ?? subject;
         DraftRichText = draft?.RichText;
         Body = draft?.Body ?? _quotedBody;
@@ -119,7 +122,7 @@ public sealed partial class ComposeViewModel : ObservableObject
             return;
         }
 
-        var body = Body.ReplaceLineEndings("\n");
+        var body = (ReadBody?.Invoke() ?? Body).ReplaceLineEndings("\n");
         var quoteStart = body.Length;
         if (_quotedBody.Length > 0 && body.EndsWith(_quotedBody, StringComparison.Ordinal))
         {
@@ -168,7 +171,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         try
         {
             var paths = Attachments.Select(a => a.FilePath).ToList();
-            var savedToSent = await _mailSender.SendAsync(SelectedAccount, To, Subject, Body, paths, cc: Cc, bcc: Bcc,
+            var savedToSent = await _mailSender.SendAsync(SelectedAccount, To, Subject, ReadBody?.Invoke() ?? Body, paths, cc: Cc, bcc: Bcc,
                 replyThread: _replyThread, htmlBody: ReadFormatting?.Invoke().Html);
             if (_draftId is { } draftId)
             {
@@ -214,7 +217,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount.Id, To, Cc, Bcc, Subject, Body,
+            var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount.Id, To, Cc, Bcc, Subject, ReadBody?.Invoke() ?? Body,
                 Attachments.Select(attachment => attachment.FilePath).ToArray(), DateTimeOffset.UtcNow, _replyThread,
                 ReadFormatting?.Invoke().RichText);
             await _store.SaveDraftAsync(draft);
@@ -240,10 +243,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         }
 
         var loc = LocalizationService.Instance;
-        var owner = Application.Current.Windows.OfType<Views.ComposeWindow>().FirstOrDefault(window => window.IsActive)
-                    ?? Application.Current.MainWindow;
-        if (MessageBox.Show(owner, loc["DeleteDraftConfirm"], loc["DeleteDraft"], MessageBoxButton.YesNo)
-            != MessageBoxResult.Yes)
+        if (!await DesktopDialogs.ConfirmAsync(loc["DeleteDraftConfirm"], loc["DeleteDraft"]))
         {
             return;
         }
@@ -265,23 +265,20 @@ public sealed partial class ComposeViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void AddAttachment()
+    private async Task AddAttachmentAsync()
     {
-        var dialog = new OpenFileDialog
-        {
-            Title = LocalizationService.Instance["Attach"],
-            Multiselect = true,
-            CheckFileExists = true,
-        };
+        AddAttachments(await DesktopDialogs.OpenFilesAsync(LocalizationService.Instance["Attach"]));
+    }
 
-        if (dialog.ShowDialog() != true)
-        {
+    internal void AddAttachments(IEnumerable<string> paths)
+    {
+        if (IsBusy)
             return;
-        }
 
-        foreach (var path in dialog.FileNames)
+        foreach (var path in paths)
         {
-            if (Attachments.Any(a => string.Equals(a.FilePath, path, StringComparison.OrdinalIgnoreCase)))
+            if (!File.Exists(path) || Attachments.Any(a => string.Equals(a.FilePath, path,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
             {
                 continue;
             }
@@ -295,7 +292,7 @@ public sealed partial class ComposeViewModel : ObservableObject
     [RelayCommand]
     private void RemoveAttachment(ComposeAttachmentItem? item)
     {
-        if (item is null)
+        if (IsBusy || item is null)
         {
             return;
         }

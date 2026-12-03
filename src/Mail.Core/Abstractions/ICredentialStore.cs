@@ -1,6 +1,6 @@
 namespace Mail.Core.Abstractions;
 
-/// <summary>Stores account passwords encrypted with the current Windows user's DPAPI key.</summary>
+/// <summary>Stores account passwords in the current user's platform credential store.</summary>
 public interface ICredentialStore
 {
     Task<string?> GetPasswordAsync(Guid accountId, CancellationToken cancellationToken = default);

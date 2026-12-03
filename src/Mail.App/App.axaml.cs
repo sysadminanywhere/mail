@@ -1,6 +1,9 @@
-﻿using System.IO;
-using System.Windows;
-using System.Windows.Threading;
+using System.IO;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using Mail.App.Localization;
 using Mail.App.Services;
 using Mail.App.ViewModels;
@@ -34,7 +37,8 @@ public partial class App : Application
             .ConfigureServices(services =>
             {
                 services.AddSingleton<IMailStore>(_ => new SqliteMailStore());
-                services.AddSingleton<ICredentialStore, DpapiCredentialStore>();
+                services.AddSingleton<ICredentialStore>(_ => OperatingSystem.IsWindows()
+                    ? new DpapiCredentialStore() : new SystemCredentialStore());
                 services.AddSingleton<IMailService, ImapMailService>();
                 services.AddSingleton<IMailSender, SmtpMailSender>();
 
@@ -45,47 +49,37 @@ public partial class App : Application
                 services.AddSingleton<MainWindow>();
 
                 services.AddTransient<AccountEditorViewModel>();
-                services.AddTransient<AccountEditorWindow>();
                 services.AddTransient<ComposeViewModel>();
-                services.AddTransient<ComposeWindow>();
             })
             .Build();
 
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        Dispatcher.UIThread.UnhandledException += OnDispatcherUnhandledException;
     }
 
-    public static IServiceProvider Services => ((App)Current)._host.Services;
+    public static IServiceProvider Services => ((App)Current!)._host.Services;
 
-    protected override void OnStartup(StartupEventArgs e)
+    public static IClassicDesktopStyleApplicationLifetime Desktop =>
+        (IClassicDesktopStyleApplicationLifetime)((App)Current!).ApplicationLifetime!;
+
+    public static Window MainWindow => Desktop.MainWindow!;
+
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
     {
-        base.OnStartup(e);
-
         ThemeService.Apply(AppSettings.Current.Theme);
-
-        var window = _host.Services.GetRequiredService<MainWindow>();
-        MainWindow = window;
-        window.Show();
+        Desktop.MainWindow = _host.Services.GetRequiredService<MainWindow>();
+        Desktop.Exit += (_, _) => _host.Dispose();
+        base.OnFrameworkInitializationCompleted();
     }
 
-    protected override void OnExit(ExitEventArgs e)
-    {
-        _host.Dispose();
-        base.OnExit(e);
-    }
-
-    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    private async void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         var logger = _host.Services.GetService<ILogger<App>>();
         logger?.LogError(e.Exception, "Unhandled UI exception");
         WriteCrashLog(e.Exception);
-
-        MessageBox.Show(
-            e.Exception.Message,
-            LocalizationService.Instance["ErrorTitle"],
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
-
         e.Handled = true;
+        await DesktopDialogs.ShowMessageAsync(e.Exception.Message, LocalizationService.Instance["ErrorTitle"]);
     }
 
     private static void WriteCrashLog(Exception exception)

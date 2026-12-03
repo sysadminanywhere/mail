@@ -1,0 +1,116 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="using:Mail.App.Converters"
+             x:Class="Mail.App.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="MailFlagged" Color="#C62828" />
+                    <SolidColorBrush x:Key="MailPanel" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MailRail" Color="#F5F7FB" />
+                    <SolidColorBrush x:Key="MailAccentButton" Color="#235FC5" />
+                    <SolidColorBrush x:Key="MailSelection" Color="#DCEBFE" />
+                    <SolidColorBrush x:Key="MailAccentHover" Color="#184DAB" />
+                    <SolidColorBrush x:Key="MailText" Color="#172334" />
+                    <SolidColorBrush x:Key="MailMuted" Color="#516479" />
+                    <SolidColorBrush x:Key="MailBorder" Color="#D9E1EC" />
+                    <SolidColorBrush x:Key="MailSurface" Color="#F1F4F9" />
+                    <SolidColorBrush x:Key="MailAccent" Color="#1463AA" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="MailFlagged" Color="#FF6B6B" />
+                    <SolidColorBrush x:Key="MailPanel" Color="#1D2735" />
+                    <SolidColorBrush x:Key="MailRail" Color="#202C3C" />
+                    <SolidColorBrush x:Key="MailAccentButton" Color="#2869C2" />
+                    <SolidColorBrush x:Key="MailSelection" Color="#294867" />
+                    <SolidColorBrush x:Key="MailAccentHover" Color="#327ADA" />
+                    <SolidColorBrush x:Key="MailText" Color="#F3F7FC" />
+                    <SolidColorBrush x:Key="MailMuted" Color="#BDCBD9" />
+                    <SolidColorBrush x:Key="MailBorder" Color="#36475C" />
+                    <SolidColorBrush x:Key="MailSurface" Color="#253447" />
+                    <SolidColorBrush x:Key="MailAccent" Color="#82C8FD" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <converters:FolderIconConverter x:Key="FolderIcon" />
+            <converters:StringToBrushConverter x:Key="StringToBrush" />
+            <converters:LeftMarginConverter x:Key="LeftMargin" />
+            <converters:InverseBooleanConverter x:Key="InverseBool" />
+        </ResourceDictionary>
+    </Application.Resources>
+    <Application.Styles>
+        <FluentTheme />
+        <Style Selector="Path.mailIcon">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Stroke" Value="{DynamicResource MailMuted}" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector=":is(Button)">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Window.mailDialog">
+            <Setter Property="Background" Value="{DynamicResource MailSurface}" />
+            <Setter Property="Foreground" Value="{DynamicResource MailText}" />
+        </Style>
+        <Style Selector="TextBlock.screenTitle">
+            <Setter Property="FontSize" Value="23" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="Border.paper">
+            <Setter Property="Background" Value="{DynamicResource MailPanel}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+        <Style Selector="Border.actionBar">
+            <Setter Property="Background" Value="{DynamicResource MailPanel}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailBorder}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="22,12" />
+        </Style>
+        <Style Selector="Button.primary">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.primary /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailAccentButton}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailAccentHover}" />
+        </Style>
+        <Style Selector="Button.primary:disabled /template/ ContentPresenter">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Button.secondary /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailRail}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="ListBox.mailChoices ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="Window.mailDialog TextBox, Window.mailDialog ComboBox">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailBorder}" />
+        </Style>
+        <Style Selector="Border.inlineStatus">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="11,8" />
+        </Style>
+    </Application.Styles>
+</Application>

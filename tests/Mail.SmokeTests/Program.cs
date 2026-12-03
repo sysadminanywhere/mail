@@ -28,7 +28,7 @@ internal static class Program
 
         var fixtureDirectory = Path.Combine(Path.GetTempPath(), $"MailSmoke-{Guid.NewGuid():N}");
         Environment.SetEnvironmentVariable("MAILAPP_DATA_DIRECTORY", fixtureDirectory);
-        new App().InitializeComponent();
+        LocalizationService.Instance.SetLanguage("en", persist: false);
         var store = new SqliteMailStore(AppPaths.DatabasePath);
         store.InitializeAsync().GetAwaiter().GetResult();
         var account = new MailAccount { Id = Guid.NewGuid(), EmailAddress = "mail@example.test" };
@@ -75,6 +75,68 @@ internal static class Program
         store.DeleteMessageAsync(summary.Id).GetAwaiter().GetResult();
         vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.SelectedMessage is null && vm.MessageHtml.Length == 0 && !vm.HasSelectedMessage);
+        var older = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 41,
+            Subject = "Sort fixture: Alpha", FromName = "Zulu", Date = DateTimeOffset.UtcNow.AddDays(-1),
+            IsRead = true, IsFlagged = true,
+        };
+        older.Id = store.UpsertMessageAsync(older).GetAwaiter().GetResult();
+        var newer = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 42,
+            Subject = "Sort fixture: Zulu", FromName = "Alpha", Date = DateTimeOffset.UtcNow,
+            IsRead = true, IsFlagged = true,
+        };
+        newer.Id = store.UpsertMessageAsync(newer).GetAwaiter().GetResult();
+        store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 43,
+            Subject = "Unrelated message", IsRead = true, IsFlagged = true,
+        }).GetAwaiter().GetResult();
+        store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 44,
+            Subject = "Sort fixture: unflagged", IsRead = true,
+        }).GetAwaiter().GetResult();
+        store.SaveBodyAsync(new MessageBody { MessageId = newer.Id, Text = "Keep this open" }).GetAwaiter().GetResult();
+        vm.ActiveMessageFilter = MessageFilter.Flagged;
+        vm.SearchText = "Sort fixture";
+        vm.SearchCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(vm.Messages.Select(row => row.Message.Id).SequenceEqual([newer.Id, older.Id]));
+        var openDuringSort = vm.Messages[0];
+        vm.SelectedMessage = openDuringSort;
+        foreach (var (sort, first, second) in new[]
+        {
+            (MessageSortOrder.OldestFirst, older.Id, newer.Id),
+            (MessageSortOrder.SenderAscending, newer.Id, older.Id),
+            (MessageSortOrder.SenderDescending, older.Id, newer.Id),
+            (MessageSortOrder.SubjectAscending, older.Id, newer.Id),
+            (MessageSortOrder.SubjectDescending, newer.Id, older.Id),
+        })
+        {
+            vm.MessageSort = sort;
+            vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(vm.Messages.Select(row => row.Message.Id).SequenceEqual([first, second]));
+            Check(ReferenceEquals(vm.SelectedMessage, openDuringSort) && vm.MessageHtml.Contains("Keep this open"));
+        }
+        Check(AppSettings.Load().MessageSort == MessageSortOrder.SubjectDescending);
+        Console.WriteLine("Message sorting respects search and flags, preserves the open message, and persists.");
+        Check(!vm.IsSyncing && vm.SelectedSidebarItem?.IsUnified == true);
+        Check(vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
+        vm.SelectedSidebarItem = SidebarItem.CreateFolder(account, folder);
+        Check(vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
+        var regular = new MailFolder { AccountId = account.Id, FullName = "Projects", Role = FolderRole.Other };
+        vm.SelectedSidebarItem = SidebarItem.CreateFolder(account, regular);
+        Check(vm.CreateFolderCommand.CanExecute(null) && vm.RenameFolderCommand.CanExecute(null));
+        vm.IsSyncing = true;
+        Check(!vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
+        vm.IsSyncing = false;
+        vm.SelectedSidebarItem = SidebarItem.CreateFolder(new MailAccount { IsEnabled = false }, regular);
+        Check(!vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
+        vm.SelectedSidebarItem = null;
+        Check(!vm.CreateFolderCommand.CanExecute(null) && !vm.RenameFolderCommand.CanExecute(null));
+        Console.WriteLine("Folder actions reflect the selection, account state, and sync.");
         CheckImages();
         var other = new MailAccount { Id = Guid.NewGuid() };
         store.SaveAccountAsync(other).GetAwaiter().GetResult();

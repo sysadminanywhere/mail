@@ -71,8 +71,10 @@ public static class MessageHtmlRenderer
                     continue;
                 }
 
-                if (tag.Id == HtmlTagId.Base || tag.Id == HtmlTagId.Meta &&
-                    tag.Attributes.Any(attribute => attribute.Name.Equals("http-equiv", StringComparison.OrdinalIgnoreCase)))
+                if (tag.Id is HtmlTagId.Base or HtmlTagId.Meta or HtmlTagId.Link ||
+                    tag.Name.Equals("iframe", StringComparison.OrdinalIgnoreCase) ||
+                    tag.Name.Equals("object", StringComparison.OrdinalIgnoreCase) ||
+                    tag.Name.Equals("embed", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -93,7 +95,10 @@ public static class MessageHtmlRenderer
 
             if (token is HtmlTagToken { IsEndTag: false } element)
             {
-                var attributes = element.Attributes.Select(attribute =>
+                var attributes = element.Attributes.Where(attribute =>
+                    !attribute.Name.StartsWith("on", StringComparison.OrdinalIgnoreCase) &&
+                    !attribute.Name.Equals("ping", StringComparison.OrdinalIgnoreCase) &&
+                    !attribute.Name.Equals("download", StringComparison.OrdinalIgnoreCase)).Select(attribute =>
                 {
                     if (attribute.Name.Equals("style", StringComparison.OrdinalIgnoreCase))
                     {

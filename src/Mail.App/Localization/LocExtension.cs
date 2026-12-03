@@ -1,30 +1,13 @@
-using System.Windows.Data;
-using System.Windows.Markup;
+using Avalonia.Data;
+using Avalonia.Markup.Xaml;
 
 namespace Mail.App.Localization;
 
-[MarkupExtensionReturnType(typeof(object))]
-public sealed class LocExtension : MarkupExtension
+public sealed class LocExtension(string key) : MarkupExtension
 {
-    public LocExtension()
+    public override object ProvideValue(IServiceProvider serviceProvider) => new Binding($"[{key}]")
     {
-    }
-
-    public LocExtension(string key)
-    {
-        Key = key;
-    }
-
-    public string Key { get; set; } = string.Empty;
-
-    public override object ProvideValue(IServiceProvider serviceProvider)
-    {
-        var binding = new Binding($"[{Key}]")
-        {
-            Source = LocalizationService.Instance,
-            Mode = BindingMode.OneWay,
-        };
-
-        return binding.ProvideValue(serviceProvider);
-    }
+        Source = LocalizationService.Instance,
+        Mode = BindingMode.OneWay,
+    };
 }

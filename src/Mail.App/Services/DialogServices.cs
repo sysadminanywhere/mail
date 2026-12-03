@@ -4,7 +4,7 @@ namespace Mail.App.Services;
 
 public interface IAccountEditorService
 {
-    MailAccount? ShowEditor(MailAccount? account);
+    Task<MailAccount?> ShowEditorAsync(MailAccount? account);
 }
 
 public enum ComposeOutcome
@@ -16,7 +16,7 @@ public enum ComposeOutcome
 
 public interface IComposeService
 {
-    ComposeOutcome ShowCompose(MailAccount? account, string to, string subject, string body,
+    Task<ComposeOutcome> ShowComposeAsync(MailAccount? account, string to, string subject, string body,
         IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
         MailReplyThread? replyThread = null);
 }

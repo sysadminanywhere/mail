@@ -1,26 +1,18 @@
-using Wpf.Ui.Appearance;
+using Avalonia;
+using Avalonia.Styling;
 
 namespace Mail.App;
 
 public static class ThemeService
 {
-    public static bool IsDark => ApplicationThemeManager.GetAppTheme() == ApplicationTheme.Dark;
+    public static bool IsDark => Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
 
-    public static void Apply(string theme)
+    public static void Apply(string theme) => Application.Current!.RequestedThemeVariant = theme switch
     {
-        switch (theme)
-        {
-            case "Dark":
-                ApplicationThemeManager.Apply(ApplicationTheme.Dark);
-                break;
-            case "Light":
-                ApplicationThemeManager.Apply(ApplicationTheme.Light);
-                break;
-            default:
-                ApplicationThemeManager.ApplySystemTheme();
-                break;
-        }
-    }
+        "Dark" => ThemeVariant.Dark,
+        "Light" => ThemeVariant.Light,
+        _ => ThemeVariant.Default,
+    };
 
     public static string Toggle()
     {

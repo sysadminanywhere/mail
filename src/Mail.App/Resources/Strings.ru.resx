@@ -94,7 +94,7 @@
   <data name="Settings" xml:space="preserve"><value>Настройки</value></data>
   <data name="AppVersion" xml:space="preserve"><value>Версия</value></data>
   <data name="OpenSettings" xml:space="preserve"><value>Открыть настройки</value></data>
-  <data name="ThemeSystem" xml:space="preserve"><value>Как в Windows</value></data>
+  <data name="ThemeSystem" xml:space="preserve"><value>Как в системе</value></data>
   <data name="ThemeLight" xml:space="preserve"><value>Светлая</value></data>
   <data name="ThemeDark" xml:space="preserve"><value>Тёмная</value></data>
   <data name="Signature" xml:space="preserve"><value>Подпись к письмам</value></data>
@@ -199,4 +199,24 @@
   <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Письмо отправлено, но сохранить копию в «Отправленных» не удалось.</value></data>
   <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Сохранить изменения в черновик перед закрытием?</value></data>
   <data name="UseSslHint" xml:space="preserve"><value>Включить TLS сразу. Без этой галочки сервер должен поддерживать STARTTLS.</value></data>
+  <data name="Yes" xml:space="preserve"><value>Да</value></data>
+  <data name="No" xml:space="preserve"><value>Нет</value></data>
+  <data name="DiscardDraft" xml:space="preserve"><value>Не сохранять</value></data>
+  <data name="OpenMessageLink" xml:space="preserve"><value>Открыть ссылку</value></data>
+  <data name="OpenMessageLinkConfirm" xml:space="preserve"><value>Открыть эту ссылку в браузере?</value></data>
+  <data name="RecipientPlaceholder" xml:space="preserve"><value>name@example.com</value></data>
+  <data name="InsertLink" xml:space="preserve"><value>Вставить ссылку</value></data>
+  <data name="LinkDisplayText" xml:space="preserve"><value>Текст ссылки</value></data>
+  <data name="LinkAddress" xml:space="preserve"><value>Адрес ссылки</value></data>
+  <data name="InsertLinkConfirm" xml:space="preserve"><value>Вставить</value></data>
+  <data name="AttachOrDrop" xml:space="preserve"><value>Выберите файл или перетащите его в письмо</value></data>
+  <data name="SaveDraftShortcut" xml:space="preserve"><value>Сохранить черновик (Ctrl+S)</value></data>
+  <data name="SendShortcut" xml:space="preserve"><value>Отправить (Ctrl+Enter)</value></data>
+  <data name="SortMessages" xml:space="preserve"><value>Сортировка писем</value></data>
+  <data name="SortNewest" xml:space="preserve"><value>Сначала новые</value></data>
+  <data name="SortOldest" xml:space="preserve"><value>Сначала старые</value></data>
+  <data name="SortSenderAsc" xml:space="preserve"><value>Отправитель А–Я</value></data>
+  <data name="SortSenderDesc" xml:space="preserve"><value>Отправитель Я–А</value></data>
+  <data name="SortSubjectAsc" xml:space="preserve"><value>Тема А–Я</value></data>
+  <data name="SortSubjectDesc" xml:space="preserve"><value>Тема Я–А</value></data>
 </root>

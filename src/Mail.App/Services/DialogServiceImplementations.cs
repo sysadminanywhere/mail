@@ -1,4 +1,3 @@
-using System.Windows;
 using Mail.App.ViewModels;
 using Mail.App.Views;
 using Mail.Core.Domain;
@@ -6,51 +5,26 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Mail.App.Services;
 
-public sealed class AccountEditorService : IAccountEditorService
+public sealed class AccountEditorService(IServiceProvider services) : IAccountEditorService
 {
-    private readonly IServiceProvider _services;
-
-    public AccountEditorService(IServiceProvider services)
+    public async Task<MailAccount?> ShowEditorAsync(MailAccount? account)
     {
-        _services = services;
-    }
-
-    public MailAccount? ShowEditor(MailAccount? account)
-    {
-        var viewModel = _services.GetRequiredService<AccountEditorViewModel>();
+        var viewModel = services.GetRequiredService<AccountEditorViewModel>();
         viewModel.Load(account);
-
-        var window = new AccountEditorWindow(viewModel)
-        {
-            Owner = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault() ?? Application.Current.MainWindow,
-        };
-
-        return window.ShowDialog() == true ? viewModel.SavedAccount : null;
+        var window = new AccountEditorWindow(viewModel);
+        return await window.ShowDialog<bool>(DesktopDialogs.Owner) ? viewModel.SavedAccount : null;
     }
 }
 
-public sealed class ComposeService : IComposeService
+public sealed class ComposeService(IServiceProvider services) : IComposeService
 {
-    private readonly IServiceProvider _services;
-
-    public ComposeService(IServiceProvider services)
-    {
-        _services = services;
-    }
-
-    public ComposeOutcome ShowCompose(MailAccount? account, string to, string subject, string body,
+    public async Task<ComposeOutcome> ShowComposeAsync(MailAccount? account, string to, string subject, string body,
         IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
         MailReplyThread? replyThread = null)
     {
-        var viewModel = _services.GetRequiredService<ComposeViewModel>();
+        var viewModel = services.GetRequiredService<ComposeViewModel>();
         viewModel.Load(account, to, subject, body, attachmentPaths, cc, draft, replyThread);
-
-        var window = new ComposeWindow(viewModel)
-        {
-            Owner = Application.Current.MainWindow,
-        };
-
-        window.ShowDialog();
+        await new ComposeWindow(viewModel).ShowDialog(DesktopDialogs.Owner);
         return viewModel.Outcome;
     }
 }

@@ -15,6 +15,8 @@ public sealed class AppSettings
 
     public string Theme { get; set; } = "System";
 
+    public MessageSortOrder MessageSort { get; set; }
+
     public HashSet<Guid> CollapsedAccountIds { get; set; } = [];
 
     public HashSet<string> RemoteImageSenders { get; set; } = new(StringComparer.OrdinalIgnoreCase);

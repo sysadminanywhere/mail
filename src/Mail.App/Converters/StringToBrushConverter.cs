@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Windows.Data;
-using System.Windows.Media;
+using Avalonia.Data.Converters;
+using Avalonia.Media;
 
 namespace Mail.App.Converters;
 
@@ -14,9 +14,8 @@ public sealed class StringToBrushConverter : IValueConverter
         {
             try
             {
-                var color = (Color)ColorConverter.ConvertFromString(text);
+                var color = Color.Parse(text);
                 var brush = new SolidColorBrush(color);
-                brush.Freeze();
                 return brush;
             }
             catch (FormatException)

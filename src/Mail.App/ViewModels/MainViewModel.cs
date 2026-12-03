@@ -3,8 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Threading;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Mail.App.Html;
@@ -15,7 +14,6 @@ using Mail.Core;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32;
 
 namespace Mail.App.ViewModels;
 
@@ -61,6 +59,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _logger = logger;
 
         isDarkTheme = ThemeService.IsDark;
+        messageSort = Enum.IsDefined(AppSettings.Current.MessageSort)
+            ? AppSettings.Current.MessageSort
+            : MessageSortOrder.NewestFirst;
         settingsLanguage = LocalizationService.Instance.LanguageCode;
         settingsTheme = AppSettings.Current.Theme is "Light" or "Dark" ? AppSettings.Current.Theme : "System";
 
@@ -91,6 +92,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool hasAttachments;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CreateFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RenameFolderCommand))]
     private SidebarItem? selectedSidebarItem;
 
     [ObservableProperty]
@@ -127,6 +130,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool isLoadingMessage;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CreateFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RenameFolderCommand))]
     private bool isSyncing;
 
     [ObservableProperty]
@@ -155,12 +160,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private MessageFilter activeMessageFilter;
 
     [ObservableProperty]
+    private MessageSortOrder messageSort;
+
+    [ObservableProperty]
     private bool isMessageListFiltered;
 
 
     public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchText);
 
     partial void OnActiveMessageFilterChanged(MessageFilter value) => _ = LoadMessagesAsync();
+
+    partial void OnMessageSortChanged(MessageSortOrder value)
+    {
+        AppSettings.Current.MessageSort = value;
+        AppSettings.Save();
+        _ = LoadMessagesAsync(preserveSelection: true);
+    }
 
     [ObservableProperty]
     private bool isDarkTheme;
@@ -210,7 +225,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task AddAccountAsync()
     {
-        var saved = _accountEditor.ShowEditor(null);
+        var saved = await _accountEditor.ShowEditorAsync(null);
         if (saved is null)
         {
             return;
@@ -229,7 +244,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var saved = _accountEditor.ShowEditor(account);
+        var saved = await _accountEditor.ShowEditorAsync(account);
         if (saved is null)
         {
             return;
@@ -251,14 +266,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var answer = MessageBox.Show(
-            Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault() ?? Application.Current.MainWindow,
+        if (!await DesktopDialogs.ConfirmAsync(
             LocalizationService.Instance["DeleteAccountConfirm"],
-            LocalizationService.Instance["DeleteAccount"],
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (answer != MessageBoxResult.Yes)
+            LocalizationService.Instance["DeleteAccount"]))
         {
             return;
         }
@@ -353,22 +363,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var dialog = new SaveFileDialog
-        {
-            FileName = item.FileName,
-            Title = LocalizationService.Instance["SaveAttachment"],
-            OverwritePrompt = true,
-        };
-
-        if (dialog.ShowDialog() != true)
+        var filePath = await DesktopDialogs.SaveFileAsync(LocalizationService.Instance["SaveAttachment"], item.FileName);
+        if (filePath is null)
         {
             return;
         }
 
         try
         {
-            await WriteAttachmentAsync(message, item.Attachment, dialog.FileName, overwrite: true);
-            StatusText = $"{LocalizationService.Instance["AttachmentSaved"]}: {dialog.FileName}";
+            await WriteAttachmentAsync(message, item.Attachment, filePath, overwrite: true);
+            StatusText = $"{LocalizationService.Instance["AttachmentSaved"]}: {filePath}";
         }
         catch (Exception ex)
         {
@@ -386,8 +390,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         var attachments = Attachments.Select(item => item.Attachment).ToArray();
         var loc = LocalizationService.Instance;
-        var dialog = new OpenFolderDialog { Title = loc["SaveAllAttachments"] };
-        if (dialog.ShowDialog() != true)
+        var folderPath = await DesktopDialogs.PickFolderAsync(loc["SaveAllAttachments"]);
+        if (folderPath is null)
         {
             return;
         }
@@ -399,7 +403,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             try
             {
                 var name = Path.GetFileName(attachment.FileName);
-                var destination = GetUnusedAttachmentPath(dialog.FolderName, name);
+                var destination = GetUnusedAttachmentPath(folderPath, name);
                 await WriteAttachmentAsync(message, attachment, destination, overwrite: false);
                 saved++;
             }
@@ -411,7 +415,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         StatusText = firstFailed is null
-            ? loc.Format("AllAttachmentsSaved", saved, dialog.FolderName)
+            ? loc.Format("AllAttachmentsSaved", saved, folderPath)
             : loc.Format("SomeAttachmentsSaveFailed", saved, attachments.Length, firstFailed);
     }
 
@@ -476,16 +480,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var subject = string.Concat(item.SubjectText.EnumerateRunes().Take(96)
             .Select(rune => rune.IsAscii && invalid.Contains((char)rune.Value) ? "_" : rune.ToString()))
             .Trim().TrimEnd('.');
-        var dialog = new SaveFileDialog
-        {
-            Title = loc["ExportMessage"],
-            FileName = $"{item.Message.Date.LocalDateTime:yyyy-MM-dd} {subject}.eml",
-            Filter = loc["EmlFileFilter"],
-            DefaultExt = ".eml",
-            AddExtension = true,
-            OverwritePrompt = true,
-        };
-        if (dialog.ShowDialog() != true)
+        var filePath = await DesktopDialogs.SaveFileAsync(loc["ExportMessage"],
+            $"{item.Message.Date.LocalDateTime:yyyy-MM-dd} {subject}.eml", "eml", loc["EmlFileFilter"].Split('|')[0]);
+        if (filePath is null)
         {
             return;
         }
@@ -493,9 +490,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             StatusText = loc["ExportingMessage"];
-            await WriteDownloadAsync(dialog.FileName, overwrite: true,
+            await WriteDownloadAsync(filePath, overwrite: true,
                 output => _mailService.DownloadMessageAsync(item.Account, item.Folder, item.Message, output));
-            StatusText = loc.Format("MessageExported", dialog.FileName);
+            StatusText = loc.Format("MessageExported", filePath);
         }
         catch (Exception ex)
         {
@@ -545,41 +542,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await RemoveMessageAsync(item, () => _mailService.DeleteMessageAsync(item.Account, item.Folder, trash, item.Message));
     }
 
-    [RelayCommand]
+    private bool CanCreateFolder() => !IsSyncing && SelectedSidebarItem switch
+    {
+        { IsUnified: true } => _accounts.Values.Any(account => account.IsEnabled),
+        { Account.IsEnabled: true } => true,
+        _ => false,
+    };
+
+    private bool CanRenameFolder() => !IsSyncing &&
+        SelectedSidebarItem is { Account.IsEnabled: true, Folder.Role: FolderRole.Other };
+
+    [RelayCommand(CanExecute = nameof(CanCreateFolder))]
     private async Task CreateFolderAsync()
     {
-        if (IsSyncing)
-        {
+        if (!CanCreateFolder())
             return;
-        }
 
         var loc = LocalizationService.Instance;
-        var account = GetCurrentAccount() ?? MailChoiceWindow.Select(
-            loc["SelectAccount"], loc["Select"], _accounts.Values, value => value.EmailAddress);
-        if (account is null || FolderNameWindow.Prompt(loc["NewFolder"], loc["CreateFolder"]) is not { } name)
+        var account = SelectedSidebarItem?.Account;
+        if (account is null)
         {
-            return;
+            var enabled = _accounts.Values.Where(candidate => candidate.IsEnabled).ToArray();
+            account = enabled.Length == 1 ? enabled[0] : await MailChoiceWindow.SelectAsync(
+                loc["SelectAccount"], loc["Select"], enabled, candidate => candidate.EmailAddress);
         }
+
+        if (account is null || await FolderNameWindow.PromptAsync(loc["NewFolder"], loc["CreateFolder"]) is not { } name)
+            return;
 
         await ChangeFolderAsync(() => _mailService.CreateFolderAsync(account, name), "FolderCreated", name);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanRenameFolder))]
     private async Task RenameFolderAsync()
     {
+        if (!CanRenameFolder() || SelectedSidebarItem is not { Folder: { } folder, Account: { } account })
+            return;
+
         var loc = LocalizationService.Instance;
-        if (IsSyncing)
-        {
-            return;
-        }
-
-        if (SelectedSidebarItem is not { Folder: { Role: FolderRole.Other } folder, Account: { } account })
-        {
-            StatusText = loc["SelectRegularFolder"];
-            return;
-        }
-
-        if (FolderNameWindow.Prompt(loc["RenameFolder"], loc["Rename"], folder.DisplayName) is not { } name
+        if (await FolderNameWindow.PromptAsync(loc["RenameFolder"], loc["Rename"], folder.DisplayName) is not { } name
             || string.Equals(name, folder.DisplayName, StringComparison.Ordinal))
         {
             return;
@@ -641,7 +642,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var target = MailChoiceWindow.Select(loc["MoveMessage"], loc["Move"], folders, folder => folder.FullName);
+        var target = await MailChoiceWindow.SelectAsync(loc["MoveMessage"], loc["Move"], folders, folder => folder.FullName);
         if (target is not null)
         {
             await MoveToFolderAsync(item, target);
@@ -791,11 +792,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void OpenSettings()
+    private async Task OpenSettingsAsync()
     {
         SettingsAccount = SettingsAccounts.FirstOrDefault(account => account.Id == GetCurrentAccount()?.Id)
                           ?? SettingsAccounts.FirstOrDefault();
-        new SettingsWindow(this) { Owner = Application.Current.MainWindow }.ShowDialog();
+        await new SettingsWindow(this).ShowDialog(App.MainWindow);
     }
 
     partial void OnSettingsThemeChanged(string value)
@@ -821,9 +822,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void Compose()
+    private async Task ComposeAsync()
     {
-        ReportComposeOutcome(_composeService.ShowCompose(GetCurrentAccount(), string.Empty, string.Empty, string.Empty));
+        ReportComposeOutcome(await _composeService.ShowComposeAsync(GetCurrentAccount(), string.Empty, string.Empty, string.Empty));
     }
 
     [RelayCommand]
@@ -839,7 +840,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            var draft = MailChoiceWindow.Select(loc["LocalDrafts"], loc["OpenDraft"], drafts,
+            var draft = await MailChoiceWindow.SelectAsync(loc["LocalDrafts"], loc["OpenDraft"], drafts,
                 value => $"{value.UpdatedAt.ToLocalTime():g}   {(string.IsNullOrWhiteSpace(value.Subject) ? loc["NoSubject"] : value.Subject)}");
             if (draft is null)
             {
@@ -849,7 +850,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var account = await _store.GetAccountAsync(draft.AccountId);
             if (account is not null)
             {
-                ReportComposeOutcome(_composeService.ShowCompose(account, string.Empty, string.Empty, string.Empty, draft: draft));
+                ReportComposeOutcome(await _composeService.ShowComposeAsync(account, string.Empty, string.Empty, string.Empty, draft: draft));
             }
         }
         catch (Exception ex)
@@ -921,7 +922,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (ReferenceEquals(SelectedMessage, item))
         {
-            ReportComposeOutcome(_composeService.ShowCompose(item.Account, to, subject, bodyText, cc: cc, replyThread: thread));
+            ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, to, subject, bodyText, cc: cc, replyThread: thread));
         }
     }
 
@@ -979,7 +980,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             "ForwardHeader", item.FromLine, item.FullDateText, item.Message.Subject);
         var originalText = string.IsNullOrWhiteSpace(body.Text) ? StripHtml(body.Html) : body.Text;
 
-        ReportComposeOutcome(_composeService.ShowCompose(item.Account, string.Empty, subject, $"\n\n{header}\n\n{originalText}", paths));
+        ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, string.Empty, subject, $"\n\n{header}\n\n{originalText}", paths));
     }
 
     private void ReportComposeOutcome(ComposeOutcome outcome)
@@ -1010,8 +1011,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ResetReadingPane();
         if (ActiveMessageFilter == MessageFilter.Unread && oldValue is { IsUnread: false })
         {
-            // Defer removal until WPF finishes changing the list selection.
-            _ = _syncTimer.Dispatcher.InvokeAsync(() => RemoveReadMessageFromUnreadList(oldValue));
+            // Defer removal until the list finishes changing the list selection.
+            _ = Dispatcher.UIThread.InvokeAsync(() => RemoveReadMessageFromUnreadList(oldValue));
         }
         if (newValue is not null)
         {
@@ -1157,24 +1158,36 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var search = _appliedSearch;
             var filter = ActiveMessageFilter;
+            var sort = MessageSort;
+            var comparer = StringComparer.Create(LocalizationService.Instance.Culture, ignoreCase: true);
             // SQLite reads synchronously. Keep large folders off the dispatcher.
             var messages = await Task.Run(async () =>
             {
+                IEnumerable<MessageListItem> rows = [];
                 if (item.IsUnified)
                 {
                     var unified = await _store.GetUnifiedInboxAsync(search, cancellationToken, filter);
-                    return new ObservableCollection<MessageListItem>(
-                        unified.Select(u => new MessageListItem(u.Message, u.Account, u.Folder, isUnified: true)));
+                    rows = unified.Select(u => new MessageListItem(u.Message, u.Account, u.Folder, isUnified: true));
                 }
-
-                if (item.Folder is { } folder && item.Account is { } account)
+                else if (item.Folder is { } folder && item.Account is { } account)
                 {
                     var summaries = await _store.GetMessagesAsync(folder.Id, search, cancellationToken, filter);
-                    return new ObservableCollection<MessageListItem>(
-                        summaries.Select(m => new MessageListItem(m, account, folder, isUnified: false)));
+                    rows = summaries.Select(m => new MessageListItem(m, account, folder, isUnified: false));
                 }
 
-                return new ObservableCollection<MessageListItem>();
+                var ordered = sort switch
+                {
+                    MessageSortOrder.OldestFirst => rows.OrderBy(row => row.Message.Date).ThenBy(row => row.Message.Id),
+                    MessageSortOrder.SenderAscending => rows.OrderBy(row => row.SenderText, comparer),
+                    MessageSortOrder.SenderDescending => rows.OrderByDescending(row => row.SenderText, comparer),
+                    MessageSortOrder.SubjectAscending => rows.OrderBy(row => row.SubjectText, comparer),
+                    MessageSortOrder.SubjectDescending => rows.OrderByDescending(row => row.SubjectText, comparer),
+                    _ => rows.OrderByDescending(row => row.Message.Date).ThenByDescending(row => row.Message.Id),
+                };
+                if (sort is not (MessageSortOrder.NewestFirst or MessageSortOrder.OldestFirst))
+                    ordered = ordered.ThenByDescending(row => row.Message.Date).ThenByDescending(row => row.Message.Id);
+
+                return new ObservableCollection<MessageListItem>(ordered);
             }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -1268,11 +1281,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 _ = ShowRemoteImagesAsync();
             }
-
-            if (item.IsUnread)
-            {
-                await SetReadStateAsync(item, true);
-            }
         }
         catch (Exception ex)
         {
@@ -1286,6 +1294,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     IsDarkTheme);
                 HasSelectedMessage = true;
             }
+            return;
         }
         finally
         {
@@ -1294,6 +1303,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 IsLoadingMessage = false;
             }
         }
+
+        // Updating the server flag may take longer than opening a cached message.
+        if (item.IsUnread && ReferenceEquals(SelectedMessage, item))
+            await SetReadStateAsync(item, true);
     }
 
     private async Task SetReadStateAsync(MessageListItem item, bool isRead)

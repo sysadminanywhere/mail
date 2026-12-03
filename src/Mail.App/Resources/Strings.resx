@@ -94,7 +94,7 @@
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
   <data name="AppVersion" xml:space="preserve"><value>Version</value></data>
   <data name="OpenSettings" xml:space="preserve"><value>Open settings</value></data>
-  <data name="ThemeSystem" xml:space="preserve"><value>Follow Windows</value></data>
+  <data name="ThemeSystem" xml:space="preserve"><value>System default</value></data>
   <data name="ThemeLight" xml:space="preserve"><value>Light</value></data>
   <data name="ThemeDark" xml:space="preserve"><value>Dark</value></data>
   <data name="Signature" xml:space="preserve"><value>Email signature</value></data>
@@ -199,4 +199,24 @@ Subject: {2}</value></data>
   <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Message sent, but a copy could not be saved to Sent.</value></data>
   <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Save your changes as a draft before closing?</value></data>
   <data name="UseSslHint" xml:space="preserve"><value>Enable TLS immediately. If unchecked, the server must support STARTTLS.</value></data>
+  <data name="Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="No" xml:space="preserve"><value>No</value></data>
+  <data name="DiscardDraft" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="OpenMessageLink" xml:space="preserve"><value>Open link</value></data>
+  <data name="OpenMessageLinkConfirm" xml:space="preserve"><value>Open this link in your default browser?</value></data>
+  <data name="RecipientPlaceholder" xml:space="preserve"><value>name@example.com</value></data>
+  <data name="InsertLink" xml:space="preserve"><value>Insert link</value></data>
+  <data name="LinkDisplayText" xml:space="preserve"><value>Display text</value></data>
+  <data name="LinkAddress" xml:space="preserve"><value>Link address</value></data>
+  <data name="InsertLinkConfirm" xml:space="preserve"><value>Insert</value></data>
+  <data name="AttachOrDrop" xml:space="preserve"><value>Attach a file or drop it here</value></data>
+  <data name="SaveDraftShortcut" xml:space="preserve"><value>Save draft (Ctrl+S)</value></data>
+  <data name="SendShortcut" xml:space="preserve"><value>Send (Ctrl+Enter)</value></data>
+  <data name="SortMessages" xml:space="preserve"><value>Sort messages</value></data>
+  <data name="SortNewest" xml:space="preserve"><value>Newest first</value></data>
+  <data name="SortOldest" xml:space="preserve"><value>Oldest first</value></data>
+  <data name="SortSenderAsc" xml:space="preserve"><value>Sender A–Z</value></data>
+  <data name="SortSenderDesc" xml:space="preserve"><value>Sender Z–A</value></data>
+  <data name="SortSubjectAsc" xml:space="preserve"><value>Subject A–Z</value></data>
+  <data name="SortSubjectDesc" xml:space="preserve"><value>Subject Z–A</value></data>
 </root>

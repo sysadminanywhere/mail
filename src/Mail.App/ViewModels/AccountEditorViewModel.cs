@@ -4,7 +4,6 @@ using CommunityToolkit.Mvvm.Input;
 using Mail.App.Localization;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
-using Wpf.Ui.Controls;
 
 namespace Mail.App.ViewModels;
 
@@ -393,7 +392,7 @@ public sealed partial class AccountEditorViewModel : ObservableObject
     {
         try
         {
-            _ = System.Windows.Media.ColorConverter.ConvertFromString(value);
+            _ = Avalonia.Media.Color.Parse(value);
             return true;
         }
         catch (FormatException)

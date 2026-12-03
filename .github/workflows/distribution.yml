@@ -1,4 +1,4 @@
-name: Windows distribution
+name: Desktop distribution
 
 on:
   push:
@@ -7,13 +7,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows-x64:
     name: Publish Windows x64
     runs-on: windows-2025
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.value }}
 
     steps:
       - name: Check out source
@@ -80,22 +82,177 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish installer on GitHub Releases
-        if: github.ref_type == 'tag'
+  unix-desktop:
+    name: Publish ${{ matrix.runtime }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            runtime: linux-x64
+          - runner: macos-15
+            runtime: osx-arm64
+          - runner: macos-15-intel
+            runtime: osx-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run mail regression checks
+        run: dotnet run --project tests/Mail.SmokeTests/Mail.SmokeTests.csproj --configuration Release
+
+      - name: Read distribution version
+        id: version
+        shell: bash
+        run: |
+          version="$(dotnet msbuild src/Mail.App/Mail.App.csproj -getProperty:Version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish and archive distribution
+        shell: bash
+        env:
+          MAIL_RUNTIME: ${{ matrix.runtime }}
+        run: |
+          root="artifacts/mail-$MAIL_RUNTIME"
+          output="$root"
+          if [[ "$MAIL_RUNTIME" == osx-* ]]; then
+            app="$root/Mail.app"
+            output="$app/Contents/MacOS"
+          fi
+          dotnet publish src/Mail.App/Mail.App.csproj --configuration Release --runtime "$MAIL_RUNTIME" --self-contained true --output "$output"
+          if [[ "$MAIL_RUNTIME" == osx-* ]]; then
+            cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0">
+            <dict>
+              <key>CFBundleExecutable</key><string>Mail.App</string>
+              <key>CFBundleIdentifier</key><string>org.sysadminanywhere.mail</string>
+              <key>CFBundleName</key><string>Mail</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>$MAIL_VERSION</string>
+              <key>CFBundleVersion</key><string>$MAIL_VERSION</string>
+            </dict>
+          </plist>
+          EOF
+            mkdir -p "$app/Contents/Resources"
+            cp LICENSE "$app/Contents/Resources/"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+          fi
+          cp LICENSE "$root/"
+          tar -czf "$root.tar.gz" -C artifacts "mail-$MAIL_RUNTIME"
+
+      - name: Upload desktop distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mail-${{ matrix.runtime }}-${{ github.sha }}
+          path: artifacts/mail-${{ matrix.runtime }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Linux installer
+        if: matrix.runtime == 'linux-x64'
+        shell: bash
+        env:
+          MAIL_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          mkdir -p artifacts/installer
+          bash installer/build-deb.sh artifacts/mail-linux-x64 "$MAIL_VERSION" artifacts/installer
+
+      - name: Build macOS installer
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MAIL_RUNTIME: ${{ matrix.runtime }}
+          MAIL_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          mkdir -p artifacts/installer
+          package="artifacts/installer/Mail-$MAIL_VERSION-$MAIL_RUNTIME.pkg"
+          productbuild --component "artifacts/mail-$MAIL_RUNTIME/Mail.app" /Applications "$package"
+          pkgutil --expand-full "$package" "$RUNNER_TEMP/mail-expanded-pkg"
+          executable="$(find "$RUNNER_TEMP/mail-expanded-pkg" -path '*/Mail.app/Contents/MacOS/Mail.App' -type f -print -quit)"
+          test -n "$executable"
+          test -x "$executable"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Mail-installer-${{ matrix.runtime }}
+          path: |
+            artifacts/installer/*.deb
+            artifacts/installer/*.pkg
+          if-no-files-found: error
+          retention-days: 30
+
+  release-installers:
+    name: Publish installers on GitHub Releases
+    if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted)
+    needs: [windows-x64, unix-desktop]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: Mail-installer-*
+          path: release-installers
+          merge-multiple: true
+
+      - name: Publish versioned release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          MAIL_VERSION: ${{ steps.version.outputs.value }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          MAIL_VERSION: ${{ needs.windows-x64.outputs.version }}
         run: |
-          if ($env:RELEASE_TAG -cne "v$env:MAIL_VERSION") {
-            throw "Release tag $env:RELEASE_TAG must match application version v$env:MAIL_VERSION."
-          }
-          $installer = "artifacts/installer/Mail-$env:MAIL_VERSION-win-x64-setup.exe"
-          $assets = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name' 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            if ($assets -contains [IO.Path]::GetFileName($installer)) { exit 0 }
-            gh release upload $env:RELEASE_TAG $installer
-          } else {
-            gh release create $env:RELEASE_TAG $installer --verify-tag --generate-notes --title "Mail $env:MAIL_VERSION"
-          }
-          exit $LASTEXITCODE
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            release_tag="$GITHUB_REF_NAME"
+            release_title="Mail $MAIL_VERSION"
+            create_options=(--verify-tag)
+            if [[ "$release_tag" != "v$MAIL_VERSION" ]]; then
+              echo "Release tag $release_tag must match application version v$MAIL_VERSION." >&2
+              exit 1
+            fi
+          else
+            release_tag="v$MAIL_VERSION-main.$GITHUB_RUN_NUMBER"
+            release_title="Mail $MAIL_VERSION · main #$GITHUB_RUN_NUMBER"
+            create_options=(--target "$GITHUB_SHA")
+            if tag_commit="$(gh api "repos/$GH_REPO/commits/$release_tag" --jq .sha 2>/dev/null)" &&
+               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "Existing tag $release_tag points to $tag_commit instead of $GITHUB_SHA." >&2
+              exit 1
+            fi
+          fi
+
+          installers=(
+            "release-installers/Mail-$MAIL_VERSION-win-x64-setup.exe"
+            "release-installers/Mail-$MAIL_VERSION-linux-x64.deb"
+            "release-installers/Mail-$MAIL_VERSION-osx-arm64.pkg"
+            "release-installers/Mail-$MAIL_VERSION-osx-x64.pkg"
+          )
+          for installer in "${installers[@]}"; do
+            test -s "$installer"
+          done
+
+          if assets="$(gh release view "$release_tag" --json assets --jq '.assets[].name' 2>/dev/null)"; then
+            for installer in "${installers[@]}"; do
+              if ! grep -Fxq "${installer##*/}" <<< "$assets"; then
+                gh release upload "$release_tag" "$installer"
+              fi
+            done
+          else
+            gh release create "$release_tag" "${installers[@]}" "${create_options[@]}" --generate-notes --title "$release_title"
+          fi

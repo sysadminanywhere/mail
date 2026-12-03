@@ -1,13 +1,15 @@
-using System.Windows;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Mail.App.ViewModels;
 
 namespace Mail.App.Views;
 
-public partial class AccountEditorWindow : Wpf.Ui.Controls.FluentWindow
+public partial class AccountEditorWindow : Window
 {
-    public AccountEditorWindow(AccountEditorViewModel viewModel)
+    public AccountEditorWindow() => InitializeComponent();
+
+    public AccountEditorWindow(AccountEditorViewModel viewModel) : this()
     {
-        InitializeComponent();
         DataContext = viewModel;
         viewModel.RequestClose += OnRequestClose;
         Closed += (_, _) => viewModel.RequestClose -= OnRequestClose;
@@ -17,7 +19,7 @@ public partial class AccountEditorWindow : Wpf.Ui.Controls.FluentWindow
     {
         try
         {
-            DialogResult = result;
+            Close(result);
         }
         catch (InvalidOperationException)
         {

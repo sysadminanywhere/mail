@@ -1,0 +1,25 @@
+<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MailChoiceWindow" Width="520" Height="410" MinWidth="420" MinHeight="280" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Classes="screenTitle" Margin="22,17,22,12" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" />
+        <Border Classes="paper" Grid.Row="1" Margin="22,0,22,10" Padding="5">
+            <ListBox Classes="mailChoices" x:Name="Options" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Margin="8,6" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+        <Border Classes="actionBar" Grid.Row="2">
+            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                <Button Classes="secondary" Margin="0,0,8,0" Click="OnCancel" Content="{loc:Loc Cancel}" />
+                <Button Classes="primary" x:Name="AcceptButton" Click="OnAccept" IsDefault="True" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

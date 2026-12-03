@@ -1,8 +1,6 @@
 # Mail
 
-A Windows email client built with .NET 10, WPF, and WPF UI. It supports multiple accounts and a unified **All Inboxes** view.
-
-![Mail on Windows showing the account sidebar, a sample inbox, and the reading pane](docs/mail-screenshot.png)
+A desktop email client for Windows, macOS, and Linux built with .NET 10 and Avalonia. It supports multiple accounts and a unified **All Inboxes** view.
 
 ## Run in Visual Studio
 
@@ -10,7 +8,7 @@ A Windows email client built with .NET 10, WPF, and WPF UI. It supports multiple
 2. Select **Mail.App** as the startup project and choose the **Debug** configuration.
 3. Press **F5** to run with the debugger or **Ctrl+F5** to run without it. The Mail.App launch profile runs the project from the open solution.
 
-You need Visual Studio 2026 with the **.NET desktop development** workload, the .NET 10 SDK, and Microsoft Edge WebView2 Runtime for displaying HTML messages. The repository's `.vsconfig` lists the required Visual Studio components.
+You need Visual Studio 2026 with the **.NET desktop development** workload and the .NET 10 SDK. The repository's `.vsconfig` lists the required Visual Studio components.
 
 To build and run from PowerShell, use these commands.
 
@@ -19,34 +17,40 @@ dotnet build Mail.sln
 dotnet run --project src/Mail.App
 ```
 
-## Windows downloads
+## Desktop downloads
 
-Every push to `main` builds a portable Windows x64 distribution and a Windows x64 installer. In GitHub, go to **Actions → Windows distribution → latest successful run → Artifacts**. The portable artifact is named `Mail-<version>-win-x64-<commit-sha>`. Build artifacts are retained for 30 days.
+Every push to `main` builds four installers. Once all four package jobs pass, GitHub Actions publishes them together in **Releases** under an automatic tag such as `v0.1.1-main.42`. That tag points to the exact commit built by the workflow. Rerunning the same workflow keeps the original tag and uploads any missing installers. A manually pushed tag matching `v<version>` still publishes a versioned release. Installers and portable builds are also available under **Actions → Desktop distribution → Artifacts**.
 
-Pushing a tag named `v<version>` that matches the application version publishes `Mail-<version>-win-x64-setup.exe` under **Releases**. The installer installs Mail for the current Windows user and adds a Start menu shortcut.
+| Platform | Installer | Installation |
+| --- | --- | --- |
+| Windows x64 | `Mail-<version>-win-x64-setup.exe` | Run the installer for the current Windows user. HTML mail uses the Microsoft Edge WebView2 Runtime. |
+| macOS Apple Silicon | `Mail-<version>-osx-arm64.pkg` | Open the package to install Mail in `/Applications`. |
+| macOS Intel | `Mail-<version>-osx-x64.pkg` | Open the package to install Mail in `/Applications`. |
+| Linux x64 | `Mail-<version>-linux-x64.deb` | On Ubuntu 24.04 or a compatible Debian-based system, run `sudo apt install ./Mail-<version>-linux-x64.deb`. |
 
-To use the portable build, extract the entire archive and run `Mail.App.exe`. The .NET runtime is included. HTML messages require Microsoft Edge WebView2 Runtime.
+The installers include the .NET runtime. The Linux package declares the desktop, HTML rendering, and password-tool dependencies. The Linux session needs a running Secret Service provider, such as GNOME Keyring or KWallet. The macOS application has an ad hoc signature and the installer is unsigned and unnotarized. Gatekeeper may block opening a downloaded package.
 
 The application version appears in **Settings** and is set by the `Version` property in `src/Mail.App/Mail.App.csproj`.
 
-The distribution workflow runs regression checks before packaging and verifies a clean install and an in-place upgrade from 0.1.0 before uploading artifacts. To run the regression checks locally, use `dotnet run --project tests/Mail.SmokeTests -c Release`.
+The distribution workflow runs regression checks on all three platforms. The Windows job also checks a clean install and an in-place upgrade from 0.1.0. To run the regression checks locally, use `dotnet run --project tests/Mail.SmokeTests -c Release`.
 
 ## Solution structure
 
 | Project | Purpose |
 | --- | --- |
-| `src/Mail.App` | WPF interface, MVVM, English and Russian localization, and themes |
+| `src/Mail.App` | Avalonia interface, MVVM, English and Russian localization, and themes |
 | `src/Mail.Core` | Domain models and interfaces |
-| `src/Mail.Infrastructure` | SQLite storage, IMAP, SMTP, and Windows DPAPI |
+| `src/Mail.Infrastructure` | SQLite storage, IMAP, SMTP, and platform credential storage |
 
 ## Local data
 
-| Data | Location |
-| --- | --- |
-| Mail database | `%LocalAppData%\MailApp\mail.db` |
-| App passwords, encrypted with Windows DPAPI for the current user | `%LocalAppData%\MailApp\secrets.dat` |
-| Settings | `%LocalAppData%\MailApp\settings.json` |
-| Error log | `%LocalAppData%\MailApp\crash.log` |
+| Platform | Profile directory | Password storage |
+| --- | --- | --- |
+| Windows | `%LocalAppData%\MailApp` | DPAPI-protected `secrets.dat` in the profile |
+| macOS | `~/Library/Application Support/MailApp` | Keychain |
+| Linux | `$XDG_DATA_HOME/MailApp` or `~/.local/share/MailApp` | Secret Service |
+
+The profile contains `mail.db`, `settings.json`, cached attachments and any crash log. Set `MAILAPP_DATA_DIRECTORY` to use a separate profile directory. Existing Windows profiles continue to use their original location.
 
 ## Set up an account
 
@@ -81,7 +85,7 @@ IMAP and SMTP require encrypted connections. Select **Implicit TLS** when the se
 
 Mail syncs the full message history for all available folders and removes deleted server folders from the local cache after a successful folder listing. For previously configured accounts, older messages that were skipped by earlier versions appear after the next sync. The list shows all matching messages. Message bodies and attachments are downloaded on demand.
 
-While Mail is running, Windows can show notifications for new unread messages in the inbox. The taskbar badge shows the total number of unread inbox messages across enabled accounts.
+While Mail is running, it shows in-app notifications for new unread inbox messages. The window title shows the total unread inbox count across enabled accounts.
 
 ## Current limitations
 

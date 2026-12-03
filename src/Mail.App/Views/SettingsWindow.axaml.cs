@@ -1,19 +1,20 @@
 using System.Reflection;
-using System.Windows;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Mail.App.ViewModels;
-using Wpf.Ui.Controls;
 
 namespace Mail.App.Views;
 
-public partial class SettingsWindow : FluentWindow
+public partial class SettingsWindow : Window
 {
     public static string AppVersion { get; } = typeof(SettingsWindow).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
         .InformationalVersion.Split('+', 2)[0];
 
-    public SettingsWindow(MainViewModel viewModel)
+    public SettingsWindow() => InitializeComponent();
+
+    public SettingsWindow(MainViewModel viewModel) : this()
     {
-        InitializeComponent();
         DataContext = viewModel;
     }
 

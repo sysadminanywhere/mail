@@ -1,0 +1,62 @@
+<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.SettingsWindow" Title="{loc:Loc Settings}" Width="640" Height="450" MinWidth="540" MinHeight="390" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:views="using:Mail.App.Views">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Classes="screenTitle" Margin="22,17,22,10" Text="{loc:Loc Settings}" />
+        <ScrollViewer Grid.Row="1" ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="20,8,20,12">
+                <Border Classes="paper" Padding="16">
+                    <StackPanel>
+                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc Accounts}" />
+                        <ComboBox Margin="0,10,0,10" AutomationProperties.Name="{loc:Loc Accounts}" ItemsSource="{Binding SettingsAccounts}" SelectedItem="{Binding SettingsAccount, Mode=TwoWay}" DisplayMemberBinding="{Binding EmailAddress}" />
+                        <WrapPanel>
+                            <Button Classes="primary" Margin="0,0,8,0" Command="{Binding AddAccountCommand}" Content="{loc:Loc AddAccount}" />
+                            <Button Classes="secondary" Margin="0,0,8,0" Command="{Binding EditAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc EditAccount}" />
+                            <Button Classes="secondary" Command="{Binding DeleteAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc DeleteAccount}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Border Margin="0,12,0,0" Classes="paper" Padding="16">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,8" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Theme}" />
+                            <ComboBox AutomationProperties.Name="{loc:Loc Theme}" SelectedValue="{Binding SettingsTheme, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
+                                <ComboBoxItem Content="{loc:Loc ThemeSystem}" Tag="System" />
+                                <ComboBoxItem Content="{loc:Loc ThemeLight}" Tag="Light" />
+                                <ComboBoxItem Content="{loc:Loc ThemeDark}" Tag="Dark" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Margin="0,0,0,8" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Language}" />
+                            <ComboBox AutomationProperties.Name="{loc:Loc Language}" SelectedValue="{Binding SettingsLanguage, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
+                                <ComboBoxItem Content="Русский" Tag="ru" />
+                                <ComboBoxItem Content="English" Tag="en" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Classes="actionBar" Grid.Row="2">
+            <DockPanel>
+                <Button Classes="primary" DockPanel.Dock="Right" Margin="12,0,0,0" Click="OnClose" Content="{loc:Loc Close}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Foreground="{DynamicResource MailMuted}">
+                        <Run Text="{loc:Loc AppVersion}" />
+                        <Run Text=" " />
+                        <Run Text="{x:Static views:SettingsWindow.AppVersion}" />
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

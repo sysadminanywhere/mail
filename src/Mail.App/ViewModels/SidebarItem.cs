@@ -1,7 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Mail.Core.Domain;
 using Mail.App.Localization;
-using Wpf.Ui.Controls;
 
 namespace Mail.App.ViewModels;
 
@@ -25,11 +24,11 @@ public sealed partial class SidebarItem : ObservableObject
 
     public SidebarItemKind Kind { get; init; }
 
+    public bool IsAccountHeader => Kind == SidebarItemKind.Account;
+
     public string Title { get; init; } = string.Empty;
 
     public string? Subtitle { get; init; }
-
-    public SymbolRegular Icon { get; init; } = SymbolRegular.Folder24;
 
     public string? Color { get; init; }
 
@@ -54,7 +53,6 @@ public sealed partial class SidebarItem : ObservableObject
     {
         Kind = SidebarItemKind.Unified,
         Title = LocalizationService.Instance["UnifiedInbox"],
-        Icon = SymbolRegular.MailMultiple24,
         IsUnified = true,
         IsSelectable = true,
         Unread = unread,
@@ -74,17 +72,6 @@ public sealed partial class SidebarItem : ObservableObject
 
     public static SidebarItem CreateFolder(MailAccount account, MailFolder folder)
     {
-        var icon = folder.Role switch
-        {
-            FolderRole.Inbox => SymbolRegular.MailInbox24,
-            FolderRole.Sent => SymbolRegular.Send24,
-            FolderRole.Drafts => SymbolRegular.Drafts24,
-            FolderRole.Trash => SymbolRegular.Delete24,
-            FolderRole.Archive => SymbolRegular.Archive24,
-            FolderRole.Junk => SymbolRegular.Warning24,
-            _ => SymbolRegular.Folder24,
-        };
-
         var title = folder.Role switch
         {
             FolderRole.Inbox => LocalizationService.Instance["Inbox"],
@@ -100,7 +87,6 @@ public sealed partial class SidebarItem : ObservableObject
         {
             Kind = SidebarItemKind.Folder,
             Title = title,
-            Icon = icon,
             Account = account,
             Folder = folder,
             Unread = folder.UnreadCount,
