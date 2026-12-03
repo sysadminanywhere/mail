@@ -10,7 +10,11 @@ public partial class SignatureEditorWindow : Window
 {
     internal sealed record Result(string Text, string? Rtf);
 
-    public SignatureEditorWindow() => InitializeComponent();
+    public SignatureEditorWindow()
+    {
+        InitializeComponent();
+        Opened += (_, _) => Editor.Focus();
+    }
 
     internal SignatureEditorWindow(AccountEditorViewModel account) : this()
     {
