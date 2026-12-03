@@ -792,11 +792,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task OpenSettingsAsync()
+    private Task OpenSettingsAsync() => ShowSettingsAsync(showUpdates: false);
+
+    internal Task OpenUpdateSettingsAsync() => ShowSettingsAsync(showUpdates: true);
+
+    private Task ShowSettingsAsync(bool showUpdates)
     {
         SettingsAccount = SettingsAccounts.FirstOrDefault(account => account.Id == GetCurrentAccount()?.Id)
                           ?? SettingsAccounts.FirstOrDefault();
-        await new SettingsWindow(this).ShowDialog(App.MainWindow);
+        return new SettingsWindow(this, showUpdates).ShowDialog(App.MainWindow);
     }
 
     partial void OnSettingsThemeChanged(string value)

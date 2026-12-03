@@ -52,7 +52,7 @@
                         <TextBlock Text="{Binding InstallerPath}" TextWrapping="Wrap" FontSize="11"
                                    Foreground="{DynamicResource MailMuted}" IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
                         <WrapPanel>
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding CheckCommand}" Content="{loc:Loc UpdatesCheck}" />
+                            <Button x:Name="CheckUpdatesButton" Classes="secondary" Margin="0,0,8,4" Command="{Binding CheckCommand}" Content="{loc:Loc UpdatesCheck}" />
                             <Button Classes="primary" Margin="0,0,8,4" Command="{Binding InstallCommand}" Content="{loc:Loc UpdatesInstall}"
                                     IsVisible="{Binding AvailableUpdate, Converter={x:Static converters:ObjectConverters.IsNotNull}}" />
                             <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding InstallCancelCommand}" Content="{loc:Loc Cancel}"

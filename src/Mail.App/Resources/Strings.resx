@@ -224,7 +224,6 @@ Subject: {2}</value></data>
   <data name="UpdatesChecking" xml:space="preserve"><value>Checking for updates…</value></data>
   <data name="UpdatesCurrent" xml:space="preserve"><value>You have the latest available version.</value></data>
   <data name="UpdatesAvailable" xml:space="preserve"><value>A Mail update is available ({0}).</value></data>
-  <data name="UpdatesAvailableHint" xml:space="preserve"><value>A Mail update is available ({0}). Open Settings → Updates.</value></data>
   <data name="UpdatesUnsupported" xml:space="preserve"><value>Updates are unavailable for this platform.</value></data>
   <data name="UpdatesCheckFailed" xml:space="preserve"><value>Could not check for updates. Try again later.</value></data>
   <data name="UpdatesInstall" xml:space="preserve"><value>Download and install</value></data>

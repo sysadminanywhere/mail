@@ -224,7 +224,6 @@
   <data name="UpdatesChecking" xml:space="preserve"><value>Проверяем обновления…</value></data>
   <data name="UpdatesCurrent" xml:space="preserve"><value>У вас последняя доступная версия.</value></data>
   <data name="UpdatesAvailable" xml:space="preserve"><value>Доступно обновление Mail ({0}).</value></data>
-  <data name="UpdatesAvailableHint" xml:space="preserve"><value>Доступно обновление Mail ({0}). Откройте «Настройки → Обновления».</value></data>
   <data name="UpdatesUnsupported" xml:space="preserve"><value>Для этой платформы обновления недоступны.</value></data>
   <data name="UpdatesCheckFailed" xml:space="preserve"><value>Не удалось проверить обновления. Попробуйте позже.</value></data>
   <data name="UpdatesInstall" xml:space="preserve"><value>Скачать и установить</value></data>

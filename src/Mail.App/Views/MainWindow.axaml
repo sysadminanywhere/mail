@@ -138,6 +138,20 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <Border x:Name="UpdateNotification" IsVisible="False"
+                Background="{DynamicResource MailSelection}" BorderBrush="{DynamicResource MailBorder}"
+                BorderThickness="1" CornerRadius="10" Margin="10,9,10,0" Padding="12,6">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock x:Name="UpdateNotificationText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button x:Name="OpenUpdateSettingsButton" Grid.Column="1" Classes="secondary"
+                        Content="{loc:Loc OpenSettings}" Click="OnOpenUpdateSettings" />
+                <Button x:Name="CloseUpdateNotificationButton" Grid.Column="2" Classes="secondary"
+                        AutomationProperties.Name="{loc:Loc Close}" ToolTip.Tip="{loc:Loc Close}"
+                        Click="OnCloseUpdateNotification">
+                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Close}" />
+                </Button>
+            </Grid>
+        </Border>
         <Grid Grid.Row="1" Margin="10,9,10,7">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="226" MinWidth="192" MaxWidth="340" />
