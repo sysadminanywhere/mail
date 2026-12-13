@@ -646,8 +646,14 @@ public sealed class ImapMailService : IMailService
         MessageSummary message,
         CancellationToken cancellationToken = default)
     {
+        await MoveMessagesAsync(account, source, destination, [message], cancellationToken);
+    }
+
+    public async Task MoveMessagesAsync(MailAccount account, MailFolder source, MailFolder destination,
+        IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default)
+    {
         if (source.AccountId != account.Id || destination.AccountId != account.Id ||
-            message.AccountId != account.Id || message.FolderId != source.Id ||
+            messages.Count == 0 || messages.Any(message => message.AccountId != account.Id || message.FolderId != source.Id) ||
             string.Equals(source.FullName, destination.FullName, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Select a different folder in the same account.");
@@ -663,7 +669,8 @@ public sealed class ImapMailService : IMailService
 
         await sourceFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
         EnsureCurrentUidValidity(source, sourceFolder);
-        await sourceFolder.MoveToAsync(new UniqueId(message.Uid), destinationFolder, cancellationToken);
+        var uids = messages.Select(message => new UniqueId(message.Uid)).ToArray();
+        await sourceFolder.MoveToAsync(uids, destinationFolder, cancellationToken);
     }
 
     private static void EnsureCurrentUidValidity(MailFolder cached, IMailFolder server)
@@ -682,20 +689,29 @@ public sealed class ImapMailService : IMailService
         bool value,
         CancellationToken cancellationToken)
     {
+        await SetFlagsAsync(account, folder, [new UniqueId(message.Uid)], flag, value, cancellationToken);
+    }
 
+    public Task ChangeStateAsync(MailAccount account, MailFolder folder, IReadOnlyList<uint> uids,
+        MessageStateChange change, CancellationToken cancellationToken = default)
+    {
+        var flag = change is MessageStateChange.MarkRead or MessageStateChange.MarkUnread
+            ? MessageFlags.Seen : MessageFlags.Flagged;
+        return SetFlagsAsync(account, folder, uids.Select(uid => new UniqueId(uid)).ToArray(), flag,
+            change is MessageStateChange.MarkRead or MessageStateChange.Flag, cancellationToken);
+    }
+
+    private async Task SetFlagsAsync(MailAccount account, MailFolder folder, IList<UniqueId> uids,
+        MessageFlags flag, bool value, CancellationToken cancellationToken)
+    {
         using var client = await ConnectImapAsync(account, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
         await serverFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
         EnsureCurrentUidValidity(folder, serverFolder);
-        var uid = new UniqueId(message.Uid);
         if (value)
-        {
-            await serverFolder.AddFlagsAsync(uid, flag, silent: true, cancellationToken);
-        }
+            await serverFolder.AddFlagsAsync(uids, flag, silent: true, cancellationToken);
         else
-        {
-            await serverFolder.RemoveFlagsAsync(uid, flag, silent: true, cancellationToken);
-        }
+            await serverFolder.RemoveFlagsAsync(uids, flag, silent: true, cancellationToken);
     }
 
     private async Task<bool> TryEnableQuickResyncAsync(ImapClient client, CancellationToken cancellationToken)

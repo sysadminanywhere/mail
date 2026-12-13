@@ -43,12 +43,20 @@ internal static class Program
         Check(storedAccount.Signature == account.Signature && storedAccount.SignatureRtf == account.SignatureRtf);
         var folder = new MailFolder { AccountId = account.Id, FullName = "INBOX", Role = FolderRole.Inbox };
         folder.Id = store.SaveFolderAsync(folder).GetAwaiter().GetResult();
+        if (args is ["benchmark", var size] && int.Parse(size) is 100000 or 500000)
+        {
+            BenchmarkInbox(store, folder, int.Parse(size)).GetAwaiter().GetResult();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(fixtureDirectory, recursive: true);
+            return;
+        }
         var summary = new MessageSummary
         {
             AccountId = account.Id, FolderId = folder.Id, Uid = 1, Subject = "First message", IsRead = true
         };
         summary.Id = store.UpsertMessageAsync(summary).GetAwaiter().GetResult();
         store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, Text = "Reading this message" }).GetAwaiter().GetResult();
+        CheckAttachmentPreview(fixtureDirectory);
         CheckBodySearch(store, account, folder).GetAwaiter().GetResult();
         CheckConversations(store, account, folder).GetAwaiter().GetResult();
         CheckMicrosoftOAuthAsync(store, account).GetAwaiter().GetResult();
@@ -157,6 +165,7 @@ internal static class Program
         Check(store.GetFolderAsync(folder.Id).GetAwaiter().GetResult() is null);
         Check(store.GetFolderAsync(keep).GetAwaiter().GetResult() is not null);
         CheckDraft(store, account);
+        CheckRecoveryAsync(store, account).GetAwaiter().GetResult();
         CheckSendOutcome(store, account);
         CheckStartTls(store).GetAwaiter().GetResult();
         CheckImapConversationBackfillAsync(store, account).GetAwaiter().GetResult();
@@ -301,6 +310,84 @@ internal static class Program
             Task.FromResult(respond(request));
     }
 
+    private static async Task BenchmarkInbox(SqliteMailStore store, MailFolder folder, int size)
+    {
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={AppPaths.DatabasePath}");
+        db.Open();
+        using var seed = db.CreateCommand();
+        seed.CommandText = """
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < $size)
+            INSERT INTO Messages(AccountId, FolderId, Uid, MessageId, Subject, FromAddress, Date, Preview)
+            SELECT $account, $folder, i, i || '@mail.test', 'Report ' || i, 'test@example.test',
+                   strftime('%Y-%m-%dT%H:%M:%S.0000000+00:00','2025-01-01','+' || i || ' seconds'), 'Quarterly report'
+            FROM n;
+            INSERT INTO Bodies(MessageId, Text)
+            SELECT Id, CASE WHEN Uid % 1000 = 0 THEN 'special phrase' ELSE 'Regular message' END FROM Messages;
+            """;
+        seed.Parameters.AddWithValue("$size", size);
+        seed.Parameters.AddWithValue("$account", folder.AccountId.ToString("D"));
+        seed.Parameters.AddWithValue("$folder", folder.Id);
+        seed.ExecuteNonQuery();
+        var indexing = System.Diagnostics.Stopwatch.StartNew();
+        await store.UpdateSearchIndexAsync();
+        Console.WriteLine($"Indexing {size}: {indexing.ElapsedMilliseconds} ms");
+        foreach (var query in new string?[] { null, "special phrase" })
+        {
+            GC.Collect();
+            var start = GC.GetTotalAllocatedBytes(true);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var rows = await store.GetUnifiedInboxAsync(query);
+            timer.Stop();
+            Check(rows.Count == (query == null ? size : size / 1000));
+            Console.WriteLine($"{size} {query ?? "inbox"}: {timer.ElapsedMilliseconds} ms, {(GC.GetTotalAllocatedBytes(true) - start) / 1048576d:F1} MiB allocated, {rows.Count} results");
+            if (query is not null)
+            {
+                timer.Restart();
+                var context = await store.GetUnifiedInboxAsync(null, includeSent: true,
+                    conversationSeeds: rows.Select(row => row.Message.Id).ToArray());
+                Check(context.Count == rows.Count);
+                Console.WriteLine($"Conversation context: {timer.ElapsedMilliseconds} ms");
+            }
+        }
+    }
+
+    private static void CheckAttachmentPreview(string directory)
+    {
+        Check(AttachmentPreview.Supports("PHOTO.JpG") && !AttachmentPreview.Supports("photo.jpg.exe"));
+        var image = Path.Combine(directory, "fixture.png");
+        using (var pixels = new SkiaSharp.SKBitmap(80, 40))
+        {
+            pixels.Erase(SkiaSharp.SKColors.Green);
+            using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(image, png.ToArray());
+        }
+        var preview = AttachmentPreview.Render(image, "image.png", 0);
+        using var decoded = SkiaSharp.SKBitmap.Decode(preview.Png);
+        Check(preview.Count == 1 && decoded.Width == 80 && decoded.GetPixel(2, 2) == SkiaSharp.SKColors.Green);
+        var pdf = Path.Combine(directory, "pages.pdf");
+        using (var document = SkiaSharp.SKDocument.CreatePdf(pdf))
+        {
+            foreach (var color in new[] { SkiaSharp.SKColors.Blue, SkiaSharp.SKColors.Red })
+            {
+                var canvas = document.BeginPage(200, 300);
+                canvas.Clear(color);
+                document.EndPage();
+            }
+            document.Close();
+        }
+        var second = AttachmentPreview.Render(pdf, "pages.PDF", 1);
+        using var page = SkiaSharp.SKBitmap.Decode(second.Png);
+        Check(second.Count == 2 && page.Height == 2400 && page.GetPixel(50, 50).Red > 240 && page.GetPixel(50, 50).Blue < 10);
+        File.WriteAllText(image, "not an image");
+        try
+        {
+            AttachmentPreview.Render(image, "image.png", 0);
+            throw new Exception("Invalid image was accepted.");
+        }
+        catch (InvalidDataException) { }
+        Console.WriteLine("Image and multipage PDF preview passed.");
+    }
+
     private static async Task CheckBodySearch(SqliteMailStore store, MailAccount account, MailFolder inbox)
     {
         var plain = await store.GetMessagesAsync(inbox.Id, "READING THIS");
@@ -308,7 +395,7 @@ internal static class Program
 
         var html = new MessageSummary
         {
-            AccountId = account.Id, FolderId = inbox.Id, Uid = 2, Subject = "Newsletter", IsRead = true,
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 2, Subject = "Newsletter", IsRead = true, FromAddress = "News@example.test",
         };
         html.Id = await store.UpsertMessageAsync(html);
         try
@@ -318,9 +405,29 @@ internal static class Program
                 MessageId = html.Id,
                 Html = "<p class='internal-token'>Coverage &amp; <strong>проверка</strong>.</p>",
             });
+            await store.UpdateSearchIndexAsync();
             var unified = (await store.GetUnifiedInboxAsync("COVERAGE & ПРОВЕРКА")).Single();
             Check(unified.Message.Id == html.Id && unified.Account.SignatureRtf == account.SignatureRtf);
+            Check((await store.GetMessagesAsync(inbox.Id, "FROM:news@example.test")).Single().Id == html.Id);
+            Check((await store.GetUnifiedInboxAsync("from:news@example.test   coverage")).Single().Message.Id == html.Id);
+            Check((await store.GetUnifiedInboxAsync("from:news@example.test", filter: MessageFilter.Unread)).Count == 0);
+            Check((await store.GetMessagesAsync(inbox.Id, "from:ews@example.test")).Count == 0);
+            Check((await store.GetMessagesAsync(inbox.Id, "from:news@example.test reading this")).Count == 0);
+            Check(MessageSearch.Parse("from: notes").Text == "from: notes");
             Check((await store.GetMessagesAsync(inbox.Id, "internal-token")).Count == 0);
+            Check((await store.GetMessagesAsync(inbox.Id, "ov")).Single().Id == html.Id);
+            Check((await store.GetMessagesAsync(inbox.Id, "VERAG")).Single().Id == html.Id);
+            await store.SaveBodyAsync(new MessageBody { MessageId = html.Id, Text = "New \"phrase\" + [updated] OR abc" });
+            Check((await store.GetMessagesAsync(inbox.Id, "updated")).Single().Id == html.Id);
+            Check((await store.GetMessagesAsync(inbox.Id, "coverage")).Count == 0);
+            await store.UpdateSearchIndexAsync();
+            Check((await store.GetUnifiedInboxAsync("\"phrase\" + [updated] OR")).Single().Message.Id == html.Id);
+            Check((await store.GetMessagesAsync(inbox.Id, "coverage")).Count == 0);
+            html.Subject = "Replacement subject";
+            await store.UpsertMessageAsync(html);
+            await store.UpdateSearchIndexAsync();
+            Check((await store.GetMessagesAsync(inbox.Id, "placement")).Single().Id == html.Id);
+            Check((await store.GetMessagesAsync(inbox.Id, "Newsletter")).Count == 0);
             Check((await store.GetUnifiedInboxAsync("проверка", filter: MessageFilter.Unread)).Count == 0);
         }
         finally
@@ -328,6 +435,7 @@ internal static class Program
             await store.DeleteMessageAsync(html.Id);
         }
 
+        Check((await store.GetUnifiedInboxAsync("placement")).Count == 0);
         Console.WriteLine("Case-insensitive search includes cached plain text and visible text in HTML-only messages.");
     }
 
@@ -380,13 +488,50 @@ internal static class Program
         Check(rendered.Contains("data:image/svg+xml;base64,AAAA") && rendered.Contains("https://example.test/link.png"));
     }
 
+    private static async Task CheckRecoveryAsync(SqliteMailStore store, MailAccount account)
+    {
+        var source = Path.Combine(AppPaths.DataDirectory, "original.txt");
+        await File.WriteAllTextAsync(source, "original");
+        var compose = new ComposeViewModel(store, DispatchProxy.Create<IMailSender, MissingSentCopy>());
+        compose.Load(account, "test@example.test", "First", "Body", [source]);
+        Check(await compose.AutoSaveAsync());
+        File.Delete(source);
+        var draft = (await store.GetDraftsAsync()).Single();
+        var copy = draft.AttachmentPaths.Single();
+        Check(await File.ReadAllTextAsync(copy) == "original");
+        File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddDays(-40));
+        var orphan = copy + ".old";
+        File.Copy(copy, orphan);
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddDays(-40));
+        await store.CleanupAttachmentsAsync();
+        Check(File.Exists(copy) && !File.Exists(orphan));
+        compose.Load(account, "", "", "", draft: draft);
+        compose.Subject = "Second";
+        Check(await compose.AutoSaveAsync());
+        Check((await store.GetDraftsAsync()).Single().Subject == "Second");
+        var sending = compose.SendCommand.ExecuteAsync(null);
+        Check(compose.CanUndoSend);
+        compose.UndoSendCommand.Execute(null);
+        await sending;
+        Check(!compose.IsBusy && !compose.CanUndoSend && compose.Outcome == ComposeOutcome.Closed);
+        Check(await compose.DiscardChangesAsync());
+        Check((await store.GetDraftsAsync()).Single().Subject == "First");
+        await store.DeleteDraftAsync(draft.Id);
+        await store.CleanupAttachmentsAsync();
+        Check(!File.Exists(copy));
+        compose.Load(account, "", "Temporary", "Unsaved");
+        Check(await compose.AutoSaveAsync());
+        Check(await compose.DiscardChangesAsync());
+        Check((await store.GetDraftsAsync()).Count == 0);
+    }
+
     private static void CheckDraft(SqliteMailStore store, MailAccount account)
     {
         var compose = new ComposeViewModel(store, null!);
         const string quotedBody = "\n\n> Quoted message";
         compose.Load(account, "recipient@example.test", "Planning notes", quotedBody);
         const string formatting = "fixture-formatted-draft";
-        compose.ReadFormatting = () => ("<p>Message body</p>", formatting);
+        compose.ReadRichText = () => formatting;
         compose.SaveDraftCommand.ExecuteAsync(null).GetAwaiter().GetResult();
 
         var draft = store.GetDraftsAsync().GetAwaiter().GetResult().Single();
@@ -887,6 +1032,9 @@ internal static class Program
         foreach (var id in new[] { parent, sentReply, unrelated })
             await store.SetMessageReadAsync(id, false);
 
+        await store.UpdateSearchIndexAsync();
+        var linked = await store.GetUnifiedInboxAsync(null, includeSent: true, conversationSeeds: [parent]);
+        Check(linked.Select(row => row.Message.Id).ToHashSet().SetEquals([parent, reply, sentReply]));
         var missing = await store.GetCachedMessageUidsAsync(inbox.Id, missingThreadReferences: true);
         Check(missing.Contains(104u) && !missing.Contains(101u));
         Check((await store.GetMessageAsync(sentReply))?.ThreadReferences == $"{parentId}\nmissing@example.test");
@@ -900,6 +1048,41 @@ internal static class Program
         Check(vm.GroupConversations && vm.Messages.Select(row => row.Message.Id).ToHashSet().SetEquals([reply, unrelated, other]));
         Check(vm.FolderSubtitle == "Conversations 3 · Messages 5");
 
+        var recorder = (PartialSync)(object)sync;
+        vm.StartSelectionCommand.Execute(null);
+        vm.CheckRowCommand.Execute(vm.Messages.Single(row => row.Message.Id == reply));
+        Check(vm.CheckedCount == 2 && vm.ReadingMessage is null);
+        vm.CheckAllCommand.Execute(null);
+        Check(vm.CheckedCount == 4);
+        vm.CheckAllCommand.Execute(null);
+        Check(vm.CheckedCount == 0);
+        vm.CheckAllCommand.Execute(null);
+        recorder.FailingAccount = otherAccount.Id;
+        await vm.ApplySelectionCommand.ExecuteAsync(MessageStateChange.Flag);
+        Check(recorder.Batches.Count == 2 && recorder.Batches.Any(batch => batch.Length == 3));
+        Check(!vm.IsSelecting && vm.StatusText.Contains("3 of 4"));
+        Check(await store.GetMessageAsync(parent) is { IsFlagged: true });
+        Check(await store.GetMessageAsync(sentReply) is { IsFlagged: false });
+        Check(await store.GetMessageAsync(other) is { IsFlagged: false });
+        recorder.FailingAccount = null;
+        vm.StartSelectionCommand.Execute(null);
+        vm.CheckAllCommand.Execute(null);
+        await vm.ApplySelectionCommand.ExecuteAsync(MessageStateChange.Unflag);
+        Check(await store.GetMessageAsync(parent) is { IsFlagged: false });
+        vm.SearchText = "Parent search phrase";
+        await vm.SearchCommand.ExecuteAsync(null);
+        foreach (var change in new[] { MessageStateChange.MarkRead, MessageStateChange.MarkUnread })
+        {
+            vm.StartSelectionCommand.Execute(null);
+            vm.CheckAllCommand.Execute(null);
+            Check(vm.CheckedCount == 1);
+            await vm.ApplySelectionCommand.ExecuteAsync(change);
+            Check((await store.GetMessageAsync(parent))!.IsRead == (change == MessageStateChange.MarkRead));
+            Check(await store.GetMessageAsync(reply) is { IsRead: true });
+            Check((await store.GetFolderAsync(inbox.Id))!.UnreadCount == (change == MessageStateChange.MarkRead ? 1 : 2));
+        }
+        vm.SearchText = "Conversation fixture";
+        await vm.SearchCommand.ExecuteAsync(null);
         vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
         Check(vm.HasConversation && vm.ConversationMessages.Select(row => row.Message.Id).SequenceEqual([sentReply, reply, parent]));
         Check(vm.ConversationMessages.Select(row => row.FolderLabel).SequenceEqual(["Sent", "Inbox", "Inbox"]));
@@ -932,6 +1115,10 @@ internal static class Program
         vm.SelectedMessage = vm.Messages.Single();
         Check(vm.ReadingMessage?.Message.Id == parent && vm.ConversationMessages.Count == 3);
 
+        await vm.SearchSenderCommand.ExecuteAsync(null);
+        Check(vm.SearchText == $"from:{parentId} Parent search phrase");
+        Check(vm.Messages.Count == 1 && vm.ReadingMessage?.Message.Id == parent);
+
         vm.SearchText = sentSearch;
         await vm.SearchCommand.ExecuteAsync(null);
         vm.SelectedMessage = vm.Messages.Single();
@@ -954,6 +1141,16 @@ internal static class Program
         vm.GroupConversations = true;
         await vm.SearchCommand.ExecuteAsync(null);
         vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
+        var cancelledDelete = vm.DeleteMessageCommand.ExecuteAsync(null);
+        Check(vm.PendingMoveText is not null);
+        vm.UndoMoveCommand.Execute(null);
+        await cancelledDelete;
+        Check(vm.PendingMoveText is null && await store.GetMessageAsync(reply) is not null);
+        vm.CompactList = true;
+        vm.ZoomInCommand.Execute(null);
+        Check(AppSettings.Load() is { CompactList: true, ReadingZoom: 110 });
+        vm.CompactList = false;
+        vm.ResetZoomCommand.Execute(null);
         await vm.DeleteMessageCommand.ExecuteAsync(null);
         Check(await store.GetMessageAsync(reply) is null && vm.SelectedMessage?.Message.Id == parent);
         Check(vm.ReadingMessage?.Message.Id == parent && vm.ConversationMessages.Count == 2);
@@ -964,6 +1161,34 @@ internal static class Program
         await vm.DeleteMessageCommand.ExecuteAsync(null);
         Check(vm.SelectedMessage is null && vm.ReadingMessage is null);
 
+        vm.SearchText = "Conversation fixture";
+        await vm.SearchCommand.ExecuteAsync(null);
+        vm.StartSelectionCommand.Execute(null);
+        vm.CheckAllCommand.Execute(null);
+        await vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Archive);
+        Check(vm.IsSelecting && recorder.Moves.Count == 0); // Other account has no archive.
+        await vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Trash);
+        Check(vm.IsSelecting && recorder.Moves.Count == 0);
+        vm.EndSelectionCommand.Execute(null);
+        var second = await AddMessage(inbox, 107, "second@example.test", "", date);
+        await vm.SearchCommand.ExecuteAsync(null);
+        vm.StartSelectionCommand.Execute(null);
+        foreach (var row in vm.Messages.Where(row => row.Account.Id == account.Id))
+            vm.CheckRowCommand.Execute(row);
+        Check(vm.CheckedCount == 2);
+        await store.UpdateSearchIndexAsync();
+        var cancelledMove = vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Archive);
+        Check(vm.PendingMoveText is not null);
+        vm.UndoMoveCommand.Execute(null);
+        await cancelledMove;
+        Check(vm.IsSelecting && recorder.Moves.Count == 0 && !vm.ChangingSelection);
+        await vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Archive);
+        Check(recorder.Moves.Single().Target == archive.Id);
+        Check(recorder.Moves.Single().Ids.ToHashSet().SetEquals([unrelated, second]));
+        Check(await store.GetMessageAsync(unrelated) is null && await store.GetMessageAsync(second) is null);
+        Check(await store.GetMessageAsync(other) is not null && vm.Messages.Single().Message.Id == other);
+        Check((await store.GetFolderAsync(inbox.Id))!.UnreadCount == 0);
+
         foreach (var id in new[] { sentOnly, unrelated, other })
             await store.DeleteMessageAsync(id);
         await store.DeleteAccountAsync(otherAccount.Id);
@@ -973,7 +1198,7 @@ internal static class Program
         async Task<long> AddMessage(MailFolder folder, uint uid, string id, string? references, DateTimeOffset sentAt,
             string preview = "", string subject = "Conversation fixture") => await store.UpsertMessageAsync(new MessageSummary
         {
-            AccountId = folder.AccountId, FolderId = folder.Id, Uid = uid, MessageId = id, ThreadReferences = references,
+            AccountId = folder.AccountId, FolderId = folder.Id, Uid = uid, MessageId = id, ThreadReferences = references, FromAddress = id,
             Date = sentAt, Subject = subject, Preview = preview, IsRead = true,
         });
     }
@@ -1080,7 +1305,27 @@ public class AuthenticationProbe : DispatchProxy
 
 public class PartialSync : DispatchProxy
 {
+    public Guid? FailingAccount { get; set; }
+    public List<uint[]> Batches { get; } = [];
+    public List<(long Target, long[] Ids)> Moves { get; } = [];
+
+    private Task ApplyMove(object?[] args)
+    {
+        Moves.Add((((MailFolder)args[2]!).Id, ((MessageSummary[])args[3]!).Select(m => m.Id).ToArray()));
+        return Task.CompletedTask;
+    }
+
+    private Task ApplyBatch(object?[] args)
+    {
+        Batches.Add((uint[])args[2]!);
+        return ((MailAccount)args[0]!).Id == FailingAccount
+            ? Task.FromException(new IOException("Simulated unavailable account"))
+            : Task.CompletedTask;
+    }
+
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == nameof(IMailService.MoveMessagesAsync) ? ApplyMove(args!) :
+        method?.Name == nameof(IMailService.ChangeStateAsync) ? ApplyBatch(args!) :
         method?.Name is nameof(IMailService.SetFlaggedAsync) or nameof(IMailService.SetReadAsync)
             or nameof(IMailService.DeleteMessageAsync) or nameof(IMailService.MoveMessageAsync) or nameof(IMailService.SyncFolderAsync)
             ? Task.CompletedTask

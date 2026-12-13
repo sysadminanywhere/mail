@@ -20,7 +20,11 @@ public partial class MainWindow : Window
             viewModel.SelectConversationMessage(message);
     }
 
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        ConfigureMessageInput();
+    }
 
     public MainWindow(MainViewModel viewModel, UpdateViewModel? updates = null,
         ILogger<MainWindow>? logger = null) : this()

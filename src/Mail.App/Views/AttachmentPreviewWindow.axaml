@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:Mail.App.Localization" x:Class="Mail.App.Views.AttachmentPreviewWindow"
+        Width="920" Height="720" MinWidth="460" MinHeight="320" Icon="/Assets/Mail.ico"
+        Classes="mailDialog" WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*">
+        <DockPanel Margin="12,10">
+            <Button DockPanel.Dock="Right" Content="{loc:Loc Close}" Click="ClosePreview" />
+            <StackPanel x:Name="Tools" Orientation="Horizontal" Spacing="6" IsEnabled="False">
+                <StackPanel x:Name="Pages" Orientation="Horizontal" Spacing="6" IsVisible="False" Margin="0,0,10,0">
+                    <Button x:Name="Previous" Content="&#8249;" Click="PreviousPage" ToolTip.Tip="{loc:Loc PreviewPrevious}" AutomationProperties.Name="{loc:Loc PreviewPrevious}" />
+                    <TextBlock x:Name="PageNumber" VerticalAlignment="Center" />
+                    <Button x:Name="Next" Content="&#8250;" Click="NextPage" ToolTip.Tip="{loc:Loc PreviewNext}" AutomationProperties.Name="{loc:Loc PreviewNext}" />
+                </StackPanel>
+                <Button x:Name="Minus" Content="&#8722;" Click="ZoomOut" AutomationProperties.Name="{loc:Loc PreviewOut}" ToolTip.Tip="{loc:Loc PreviewOut}" />
+                <Button Content="{loc:Loc PreviewFit}" Click="Fit" />
+                <Button x:Name="Plus" Content="+" Click="ZoomIn" AutomationProperties.Name="{loc:Loc PreviewIn}" ToolTip.Tip="{loc:Loc PreviewIn}" />
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1" Background="{DynamicResource MailSurface}">
+            <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                <Image x:Name="Picture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </ScrollViewer>
+            <TextBlock x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</Window>

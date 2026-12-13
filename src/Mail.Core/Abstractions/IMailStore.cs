@@ -4,6 +4,8 @@ namespace Mail.Core.Abstractions;
 
 public interface IMailStore
 {
+    Task UpdateSearchIndexAsync(CancellationToken cancellationToken = default);
+    Task CleanupAttachmentsAsync();
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<MailAccount>> GetAccountsAsync(CancellationToken cancellationToken = default);
@@ -70,13 +72,20 @@ public interface IMailStore
     Task<IReadOnlyList<UnifiedMessage>> GetUnifiedInboxAsync(
         string? search,
         CancellationToken cancellationToken = default,
-        MessageFilter filter = MessageFilter.All, bool includeSent = false);
+        MessageFilter filter = MessageFilter.All, bool includeSent = false,
+        IReadOnlyList<long>? conversationSeeds = null);
 
     Task<MessageSummary?> GetMessageAsync(long messageId, CancellationToken cancellationToken = default);
 
     Task<MessageBody?> GetBodyAsync(long messageId, CancellationToken cancellationToken = default);
 
     Task SaveBodyAsync(MessageBody body, CancellationToken cancellationToken = default);
+
+    Task<int> RemoveMovedMessagesAsync(MailFolder source, IReadOnlyList<long> messageIds,
+        CancellationToken cancellationToken = default);
+
+    Task<int> ChangeStateAsync(MailFolder folder, IReadOnlyList<long> messageIds, MessageStateChange change,
+        CancellationToken cancellationToken = default);
 
     Task<int?> SetMessageReadAsync(long messageId, bool isRead, CancellationToken cancellationToken = default);
 

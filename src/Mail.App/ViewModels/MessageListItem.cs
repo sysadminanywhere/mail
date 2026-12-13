@@ -33,7 +33,15 @@ public sealed partial class MessageListItem : ObservableObject
         PreviewText = Whitespace.Replace(message.Preview ?? string.Empty, " ").Trim();
     }
 
+    [ObservableProperty]
+    private bool isChecked;
+
+    internal IReadOnlyList<MessageListItem> BatchMembers => _matchingMembers ?? [this];
+    internal int BatchCount => _matchingMembers?.Count ?? 1;
+
     public MessageSummary Message { get; }
+
+    public bool CanSearchSender => MessageSearch.IsAddress(Message.FromAddress);
 
     internal IReadOnlyList<MessageListItem> Conversation { get; private set; } = [];
 

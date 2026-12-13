@@ -6,10 +6,13 @@ internal static class MessageConversations
 {
     internal static IReadOnlyList<MessageListItem> Group(
         IReadOnlyList<UnifiedMessage> context,
-        IReadOnlyList<UnifiedMessage> matches,
+        IReadOnlyList<UnifiedMessage>? matches,
         CancellationToken cancellationToken)
     {
-        var matchingIds = matches.Select(message => message.Message.Id).ToHashSet();
+        // An unfiltered view needs only the folder role, even for very large inboxes.
+        var matchingIds = matches?.Select(message => message.Message.Id).ToHashSet();
+        bool Matches(UnifiedMessage item) =>
+            matchingIds?.Contains(item.Message.Id) ?? item.Folder.Role == FolderRole.Inbox;
         var rows = new List<MessageListItem>();
         foreach (var account in context.GroupBy(message => message.Account.Id))
         {
@@ -38,16 +41,24 @@ internal static class MessageConversations
             foreach (var group in Enumerable.Range(0, messages.Length).GroupBy(FindRoot))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (group.Count() == 1)
+                {
+                    var single = messages[group.First()];
+                    if (single.Folder.Role == FolderRole.Inbox && Matches(single))
+                        rows.Add(new MessageListItem(single.Message, single.Account, single.Folder, isUnified: true));
+                    continue;
+                }
+
                 var members = group.Select(index => messages[index]).ToArray();
-                var representative = Array.FindIndex(members, member => matchingIds.Contains(member.Message.Id));
+                var representative = Array.FindIndex(members, Matches);
                 if (representative < 0 || !members.Any(member => member.Folder.Role == FolderRole.Inbox))
                     continue;
 
                 var items = members.Select(member =>
                     new MessageListItem(member.Message, member.Account, member.Folder, isUnified: true)).ToArray();
                 var row = items[representative];
-                if (items.Length > 1)
-                    row.SetConversation(items, items.Where(item => matchingIds.Contains(item.Message.Id)).ToArray());
+                row.SetConversation(items, items.Where(item =>
+                    matchingIds?.Contains(item.Message.Id) ?? item.Folder.Role == FolderRole.Inbox).ToArray());
                 rows.Add(row);
             }
 

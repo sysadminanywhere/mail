@@ -7,14 +7,19 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 ## Why Mail?
 
 - **One inbox for all your accounts.** Read incoming mail together or browse each account's folders separately. The unified inbox groups replies into conversations, including synced sent messages. You can turn grouping off in Settings.
-- **Find messages quickly.** Sort by date, sender, or subject. Filter by unread status, flags, or attachments, and search the full text of downloaded messages, including sent replies in unified inbox conversations.
+- **Find messages quickly.** Sort by date, sender, or subject. Filter by unread status, flags, or attachments, and search the full text of downloaded messages, including sent replies in unified inbox conversations. Click the search icon beside a sender or type `from:alex@example.com invoice` to match an exact address and optional text. Mail builds a local SQLite FTS5 index in the background. Search includes messages awaiting indexing and supports one- and two-character queries.
+- **Update messages together.** Click Select, check rows or choose All, then mark messages read or unread, add or remove flags, move, archive or delete. For a move, choose a destination for each account. Bulk deletion asks for confirmation and moves messages to Trash. If any account lacks a separate Trash folder, the operation stops before moving anything. The counter includes only matching messages in each conversation. Sent replies are included only when they match an active search.
+- **Preview attachments.** Use the magnifier beside a PDF, PNG, JPEG, GIF, WebP or BMP to view it inside Mail. Navigate PDF pages, zoom, fit to the window or press Esc to close. Animated images show the first frame. Images over 40 megapixels and password-protected PDFs require an external viewer.
 - **Write formatted emails.** Add links, lists, and attachments, save local drafts, and set a formatted signature for each account.
+- **Recover work in progress.** Changes are saved locally every 15 seconds. After an interruption, reopen the message from Local drafts. Saving copies attachments into the app's data folder. Discarding changes restores the draft you opened or removes a new autosave.
+- **Undo send.** Cancel within five seconds to continue editing before SMTP submission.
+- **Manage local storage.** On startup, Mail removes cached attachment files older than 30 days when no stored message or draft references them.
 - **Control external images.** Mail blocks remote images by default. Allow them for an individual message or a trusted sender.
 - **Keep track of new mail.** See unread counts and get notifications while Mail is running. On Windows, new mail appears under the name **Mail** with the app icon. Use the app in English or Russian with a light or dark theme.
 
 ## Install
 
-See [what changed in Mail 0.4.1](docs/releases/v0.4.1.md).
+See [what changed in Mail 0.5.0](docs/releases/v0.5.0.md).
 
 Download the installer for your platform from [GitHub Releases](https://github.com/sysadminanywhere/mail/releases). The installers include the .NET runtime.
 
@@ -53,6 +58,31 @@ Mail stores the Microsoft token cache in the system credential store. If Microso
 ### Checking for new mail
 
 Mail checks each account at startup and every 10 minutes by default. In the account editor, you can change the interval or disable startup and periodic checks separately. With IMAP IDLE enabled, a supporting server can announce new Inbox messages while Mail is running. Periodic checks also cover the other folders and servers that do not support IDLE. Mail uses CONDSTORE and QRESYNC when the server supports them to catch up with changes. Deletions announced through IDLE trigger an Inbox update.
+
+## Reading and organizing mail
+
+Right-click a message to change its read status, flag, move, archive or delete it. Drag a message onto another folder in the same account to move it. Use Select for batches. After requesting a move, archive or deletion, you have five seconds to cancel in the status bar before Mail sends the operation to the server.
+
+Enable **Compact list** in Settings to hide preview lines. Use the reading pane zoom controls in the status bar to adjust the message from 50% to 200%. Click the percentage to restore 100%. Both settings persist between sessions.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+N | New message |
+| Ctrl+F | Focus search |
+| F5 | Refresh mail |
+| Ctrl+R / Ctrl+Shift+R | Reply / reply all |
+| Ctrl+M | Move the open message |
+| Ctrl+A in the list | Select all matching messages |
+| Delete in the list | Delete the current message or move selected messages to Trash |
+| Esc in selection mode | Leave selection mode |
+| Ctrl+Z | Cancel a pending move or deletion |
+| Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
+
+On macOS use Command in place of Ctrl. Editing fields keep their normal text shortcuts.
+
+## Performance tests
+
+See [Measuring the unified inbox](docs/inbox-benchmark.md) for reproducible local tests with 100,000 and 500,000 messages.
 
 ## Update Mail
 

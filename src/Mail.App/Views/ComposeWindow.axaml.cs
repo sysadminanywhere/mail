@@ -50,9 +50,29 @@ public partial class ComposeWindow : Window
                 BodyEditor.Focus();
         };
         var initial = Snapshot();
+        var last = initial;
+        string? savedRtf = null;
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        timer.Tick += async (_, _) =>
+        {
+            if (_prompting || viewModel.IsBusy || _canClose)
+                return;
+
+            var current = Snapshot();
+            var rtf = BodyEditor.SaveRtf();
+            if (current == last && rtf == (savedRtf ?? _initialBodyRtf))
+                return;
+
+            if (await viewModel.AutoSaveAsync(Convert.ToBase64String(Encoding.UTF8.GetBytes(rtf))))
+            {
+                last = current;
+                savedRtf = rtf;
+            }
+        };
+        Opened += (_, _) => timer.Start();
         viewModel.ReadBody = GetBody;
-        viewModel.ReadFormatting = () => (RichTextEditing.ExportHtml(BodyEditor),
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(BodyEditor.SaveRtf())));
+        viewModel.ReadHtml = () => RichTextEditing.ExportHtml(BodyEditor);
+        viewModel.ReadRichText = () => Convert.ToBase64String(Encoding.UTF8.GetBytes(BodyEditor.SaveRtf()));
         viewModel.PropertyChanged += OnViewModelChanged;
         viewModel.RequestClose += OnRequestClose;
         Closing += async (_, args) =>
@@ -62,6 +82,16 @@ public partial class ComposeWindow : Window
 
             args.Cancel = viewModel.IsBusy || _prompting || initial != Snapshot() ||
                 _initialBodyRtf != BodyEditor.SaveRtf();
+            if (!args.Cancel && viewModel.HasAutoSave)
+            {
+                args.Cancel = true;
+                Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+                {
+                    if (await viewModel.DiscardChangesAsync())
+                        OnRequestClose(this, false);
+                });
+                return;
+            }
             if (!args.Cancel || viewModel.IsBusy || _prompting)
                 return;
 
@@ -75,7 +105,8 @@ public partial class ComposeWindow : Window
                         await viewModel.SaveDraftCommand.ExecuteAsync(null);
                         break;
                     case "DiscardDraft":
-                        OnRequestClose(this, false);
+                        if (await viewModel.DiscardChangesAsync())
+                            OnRequestClose(this, false);
                         break;
                 }
             }
@@ -86,11 +117,13 @@ public partial class ComposeWindow : Window
         };
         Closed += (_, _) =>
         {
+            timer.Stop();
             BodyEditor.FlowDocument.SelectionChanged -= OnEditorSelectionChanged;
             viewModel.RequestClose -= OnRequestClose;
             viewModel.PropertyChanged -= OnViewModelChanged;
             viewModel.ReadBody = null;
-            viewModel.ReadFormatting = null;
+            viewModel.ReadHtml = null;
+            viewModel.ReadRichText = null;
         };
     }
 

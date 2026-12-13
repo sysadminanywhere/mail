@@ -15,6 +15,8 @@ public sealed class AppSettings
 
     public string Theme { get; set; } = "System";
 
+    public bool CompactList { get; set; }
+    public int ReadingZoom { get; set; } = 100;
     public bool GroupConversations { get; set; } = true;
 
     public MessageSortOrder MessageSort { get; set; }

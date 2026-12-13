@@ -34,6 +34,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<Guid, CancellationTokenSource> _idleWatchers = [];
     private readonly Dictionary<Guid, bool> _idleMailPending = [];
     private bool _disposed;
+    private readonly CancellationTokenSource _indexLifetime = new();
+
+    private void ScheduleIndexUpdate()
+    {
+        if (_disposed) return;
+        var token = _indexLifetime.Token;
+        _ = Task.Run(async () =>
+        {
+            try { await _store.UpdateSearchIndexAsync(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) { _logger.LogWarning(ex, "Search index update deferred"); }
+        });
+    }
     private readonly Dictionary<Guid, MailAccount> _accounts = [];
     private readonly Dictionary<long, MailFolder> _folders = [];
     private readonly HashSet<long> _movingOrDeletingMessages = [];
@@ -67,6 +80,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _logger = logger;
 
         isDarkTheme = ThemeService.IsDark;
+        compactList = AppSettings.Current.CompactList;
+        readingZoom = Math.Clamp(AppSettings.Current.ReadingZoom, 50, 200);
         groupConversations = AppSettings.Current.GroupConversations;
         messageSort = Enum.IsDefined(AppSettings.Current.MessageSort)
             ? AppSettings.Current.MessageSort
@@ -234,6 +249,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             await _store.InitializeAsync();
+            ScheduleIndexUpdate();
+            _ = Task.Run(async () =>
+            {
+                try { await _store.CleanupAttachmentsAsync(); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Attachment cleanup failed"); }
+            });
             await ReloadSidebarAsync(selectUnified: true);
             await LoadMessagesAsync();
             var accounts = _accounts.Values.Where(account => account.IsEnabled).ToArray();
@@ -371,6 +392,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ActiveMessageFilter == MessageFilter.Unread)
         {
             await LoadMessagesAsync(preserveSelection: true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task PreviewAttachmentAsync(AttachmentItem? item)
+    {
+        if (item is not { CanPreview: true } || ReadingMessage is not { } message || !Attachments.Contains(item))
+            return;
+
+        try
+        {
+            var path = await EnsureAttachmentCachedAsync(message, item.Attachment);
+            if (ReadingMessage == message && Attachments.Contains(item))
+                await new AttachmentPreviewWindow(path, item.FileName).ShowDialog(DesktopDialogs.Owner);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"{LocalizationService.Instance["PreviewFailed"]} {ex.Message}";
         }
     }
 
@@ -657,13 +696,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsSyncing = false;
+            ScheduleIndexUpdate();
         }
     }
 
     [RelayCommand]
-    private async Task MoveMessageAsync()
+    private Task MoveMessageAsync() => ChooseFolderAsync(ReadingMessage);
+
+    internal async Task ChooseFolderAsync(MessageListItem? item)
     {
-        var item = ReadingMessage;
         if (item is null)
         {
             return;
@@ -716,7 +757,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task MoveToSpecialFolderAsync(MessageListItem item, FolderRole role, string missingFolderKey)
+    internal async Task MoveToSpecialFolderAsync(MessageListItem item, FolderRole role, string missingFolderKey)
     {
         var target = _folders.Values.FirstOrDefault(folder =>
             folder.AccountId == item.Account.Id && folder.Id != item.Folder.Id && folder.Role == role);
@@ -729,7 +770,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await MoveToFolderAsync(item, target);
     }
 
-    private async Task MoveToFolderAsync(MessageListItem item, MailFolder target)
+    internal async Task MoveToFolderAsync(MessageListItem item, MailFolder target)
     {
         if (!await RemoveMessageAsync(
             item, () => _mailService.MoveMessageAsync(item.Account, item.Folder, target, item.Message)))
@@ -771,9 +812,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        var wasUnread = item.IsUnread;
         try
         {
+            if (!await WaitForMoveAsync(1)) return false;
+            var wasUnread = item.IsUnread;
             await changeOnServer();
             await _store.DeleteMessageAsync(item.Message.Id);
 
@@ -813,6 +855,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _movingOrDeletingMessages.Remove(item.Message.Id);
         }
+    }
+
+    [RelayCommand]
+    private async Task SearchSenderAsync()
+    {
+        if (ReadingMessage is not { CanSearchSender: true } item)
+            return;
+
+        var text = MessageSearch.Parse(SearchText).Text;
+        SearchText = $"from:{item.Message.FromAddress} {text}".TrimEnd();
+        _appliedSearch = SearchText;
+        await LoadMessagesAsync(preserveSelection: true);
     }
 
     [RelayCommand]
@@ -1298,10 +1352,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 {
                     if (group)
                     {
-                        var context = await _store.GetUnifiedInboxAsync(null, cancellationToken, includeSent: true);
                         var matches = search is null && filter == MessageFilter.All
-                            ? context.Where(message => message.Folder.Role == FolderRole.Inbox).ToArray()
+                            ? null
                             : await _store.GetUnifiedInboxAsync(search, cancellationToken, filter, includeSent: search is not null);
+                        // A broad result is cheaper to group in one pass than to expand recursively.
+                        var seeds = matches is { Count: <= 5000 } ? matches.Select(row => row.Message.Id).ToArray() : null;
+                        var context = await _store.GetUnifiedInboxAsync(null, cancellationToken,
+                            includeSent: true, conversationSeeds: seeds);
                         rows = MessageConversations.Group(context, matches, cancellationToken);
                     }
                     else
@@ -1365,6 +1422,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             _suppressMessageSelection = true;
             SelectedMessage = null;
+            if (IsSelecting)
+                EndSelection();
             Messages = messages;
             SelectedMessage = selection;
             _suppressMessageSelection = false;
@@ -1407,6 +1466,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var refreshed = await _mailService.FetchBodyAsync(item.Account, item.Folder, item.Message);
                 await _store.SaveBodyAsync(refreshed);
+                ScheduleIndexUpdate();
                 return refreshed;
             }
             catch (Exception ex) when (body is not null && needsInlineImages)
@@ -1672,6 +1732,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsSyncing = false;
+            ScheduleIndexUpdate();
         }
     }
 
@@ -1718,6 +1779,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally
         {
             IsSyncing = false;
+            ScheduleIndexUpdate();
         }
     }
 
@@ -1917,7 +1979,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         CancelRemoteImageLoad();
+        if (_disposed) return;
         _disposed = true;
+        _pendingMove?.Cancel();
+        _indexLifetime.Cancel();
+        _indexLifetime.Dispose();
         _syncTimer.Stop();
         foreach (var accountId in _idleWatchers.Keys.ToArray())
             StopMailChecking(accountId);

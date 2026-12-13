@@ -45,6 +45,7 @@
   <data name="NoAccountsText" xml:space="preserve"><value>Add a mail account to start reading and sending mail.</value></data>
   <data name="AddFirstAccount" xml:space="preserve"><value>Add an account</value></data>
   <data name="SearchPlaceholder" xml:space="preserve"><value>Search mail</value></data>
+  <data name="SearchSender" xml:space="preserve"><value>Find messages from this sender</value></data>
   <data name="Search" xml:space="preserve"><value>Search</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>Clear</value></data>
   <data name="NoSubject" xml:space="preserve"><value>(no subject)</value></data>
@@ -130,6 +131,16 @@
   <data name="NoJunkFolder" xml:space="preserve"><value>No junk folder was found for this account.</value></data>
   <data name="NoInboxFolder" xml:space="preserve"><value>No inbox was found for this account.</value></data>
   <data name="Move" xml:space="preserve"><value>Move</value></data>
+  <data name="BatchNoTrash" xml:space="preserve"><value>No separate Trash folder is available. No messages were moved.</value></data>
+  <data name="BatchTrashConfirm" xml:space="preserve"><value>Move the selected messages to Trash in their respective accounts? Selected messages: {0}.</value></data>
+  <data name="BatchSyncPending" xml:space="preserve"><value>Refresh to update the destination folders.</value></data>
+  <data name="BatchDone" xml:space="preserve"><value>Updated {0} messages.</value></data>
+  <data name="BatchPartial" xml:space="preserve"><value>Updated {0} of {1} messages. Refresh to check the remaining messages.</value></data>
+  <data name="BatchHint" xml:space="preserve"><value>Select matching messages only, including matches in conversations</value></data>
+  <data name="BatchAll" xml:space="preserve"><value>Select all or clear selection</value></data>
+  <data name="BatchChooseAll" xml:space="preserve"><value>All</value></data>
+  <data name="BatchClear" xml:space="preserve"><value>Clear</value></data>
+  <data name="BatchSelected" xml:space="preserve"><value>Selected</value></data>
   <data name="Select" xml:space="preserve"><value>Select</value></data>
   <data name="NewFolder" xml:space="preserve"><value>New folder</value></data>
   <data name="FolderName" xml:space="preserve"><value>Folder name</value></data>
@@ -157,6 +168,8 @@ Subject: {2}</value></data>
   <data name="NewMessage" xml:space="preserve"><value>New message</value></data>
   <data name="ComposeTitle" xml:space="preserve"><value>New message</value></data>
   <data name="Send" xml:space="preserve"><value>Send</value></data>
+  <data name="SendCountdown" xml:space="preserve"><value>Sending in {0} s</value></data>
+  <data name="UndoSend" xml:space="preserve"><value>Undo send</value></data>
   <data name="Sending" xml:space="preserve"><value>Sending…</value></data>
   <data name="MessageSent" xml:space="preserve"><value>Message sent</value></data>
   <data name="SendFailed" xml:space="preserve"><value>Could not send the message</value></data>
@@ -167,6 +180,14 @@ Subject: {2}</value></data>
   <data name="DeleteMessageConfirm" xml:space="preserve"><value>Delete this message?</value></data>
   <data name="Attachments" xml:space="preserve"><value>Attachments</value></data>
   <data name="Attach" xml:space="preserve"><value>Attach file</value></data>
+  <data name="PreviewAttachment" xml:space="preserve"><value>Preview attachment</value></data>
+  <data name="PreviewFailed" xml:space="preserve"><value>Could not preview this file.</value></data>
+  <data name="PreviewLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="PreviewNext" xml:space="preserve"><value>Next page</value></data>
+  <data name="PreviewPrevious" xml:space="preserve"><value>Previous page</value></data>
+  <data name="PreviewFit" xml:space="preserve"><value>Fit</value></data>
+  <data name="PreviewIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="PreviewOut" xml:space="preserve"><value>Zoom out</value></data>
   <data name="OpenAttachment" xml:space="preserve"><value>Open</value></data>
   <data name="SaveAttachment" xml:space="preserve"><value>Save as…</value></data>
   <data name="RemoveAttachment" xml:space="preserve"><value>Remove</value></data>
@@ -248,6 +269,10 @@ Subject: {2}</value></data>
   <data name="FormatAlignRight" xml:space="preserve"><value>Align right</value></data>
   <data name="FormatFontSize" xml:space="preserve"><value>Font size</value></data>
   <data name="FormatStrikethrough" xml:space="preserve"><value>Strikethrough</value></data>
+  <data name="CompactList" xml:space="preserve"><value>Compact list without message previews</value></data>
+  <data name="PendingMove" xml:space="preserve"><value>Pending changes: {0} messages · {1} s</value></data>
+  <data name="ResetZoom" xml:space="preserve"><value>Reset zoom</value></data>
+  <data name="UndoMove" xml:space="preserve"><value>Undo</value></data>
   <data name="GroupConversations" xml:space="preserve"><value>Group conversations in the unified inbox</value></data>
   <data name="ConversationMessages" xml:space="preserve"><value>Messages in this conversation</value></data>
   <data name="ConversationUnreadCount" xml:space="preserve"><value>{0} unread · {1} total</value></data>

@@ -188,7 +188,9 @@
                         <Button Classes="secondary" Margin="0,0,6,0" Command="{Binding SaveDraftCommand}"
                                 Content="{loc:Loc SaveDraft}" ToolTip.Tip="{loc:Loc SaveDraftShortcut}"
                                 IsEnabled="{Binding !IsBusy}" />
-                        <Button Classes="primary" Command="{Binding SendCommand}" Content="{loc:Loc Send}"
+                        <Button Classes="primary" Command="{Binding UndoSendCommand}" Content="{loc:Loc UndoSend}"
+                                IsVisible="{Binding CanUndoSend}" />
+                        <Button Classes="primary" IsVisible="{Binding !CanUndoSend}" Command="{Binding SendCommand}" Content="{loc:Loc Send}"
                                 ToolTip.Tip="{loc:Loc SendShortcut}" IsEnabled="{Binding !IsBusy}" />
                     </WrapPanel>
                 </DockPanel>

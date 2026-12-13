@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Mail.Infrastructure.Data;
 
-public sealed class SqliteMailStore : IMailStore
+public sealed partial class SqliteMailStore : IMailStore
 {
     private readonly string _connectionString;
 
@@ -146,6 +146,7 @@ public sealed class SqliteMailStore : IMailStore
         await EnsureColumnAsync(connection, "Bodies", "ReplyInfoJson", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "InlineImagesLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await MigrateMessageDatesAsync(connection, cancellationToken);
+        await InitializeSearchAsync(connection, cancellationToken);
     }
 
     private static async Task MigrateMessageDatesAsync(
@@ -176,6 +177,52 @@ public sealed class SqliteMailStore : IMailStore
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task CleanupAttachmentsAsync()
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-30);
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var connection = await OpenAsync(CancellationToken.None);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT json_extract(a.value, '$.LocalPath')
+            FROM Bodies b, json_each(b.AttachmentsJson) a WHERE b.AttachmentsJson IS NOT NULL
+            UNION ALL
+            SELECT p.value FROM Drafts d, json_each(d.Content, '$.AttachmentPaths') p
+            """;
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+                if (!reader.IsDBNull(0))
+                    keep.Add(Path.GetFullPath(reader.GetString(0)));
+        }
+
+        foreach (var root in new[] { AppPaths.AttachmentsDirectory, Path.Combine(AppPaths.DataDirectory, "DraftAttachments") })
+        {
+            var cache = new DirectoryInfo(root);
+            if (!cache.Exists || cache.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                continue;
+            foreach (var directory in cache.EnumerateDirectories())
+            {
+                if (directory.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                    !(Guid.TryParseExact(directory.Name, "N", out _) || long.TryParse(directory.Name, out _)))
+                    continue;
+                try
+                {
+                    foreach (var file in directory.EnumerateFiles())
+                    {
+                        if (file.LastWriteTimeUtc < cutoff && !keep.Contains(file.FullName) &&
+                            !file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                            file.Delete();
+                    }
+                    if (directory.LastWriteTimeUtc < cutoff && !directory.EnumerateFileSystemInfos().Any())
+                        directory.Delete();
+                }
+                catch (IOException) { /* In use or already removed. Retry on next startup. */ }
+                catch (UnauthorizedAccessException) { /* Skip inaccessible entries. */ }
+            }
+        }
     }
 
     private static async Task EnsureColumnAsync(
@@ -792,8 +839,9 @@ public sealed class SqliteMailStore : IMailStore
               AND ($unread = 0 OR IsRead = 0)
               AND ($flagged = 0 OR IsFlagged = 1)
               AND ($attachments = 0 OR HasAttachments = 1)
-              AND ($search IS NULL OR contains_text(Subject, $search) OR contains_text(FromName, $search)
-                   OR contains_text(FromAddress, $search) OR contains_text(Preview, $search)
+              AND ($sender IS NULL OR m.FromAddress = $sender COLLATE mail_address)
+              /* search candidates */
+              AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress, Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
                        WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
@@ -818,28 +866,39 @@ public sealed class SqliteMailStore : IMailStore
         string? search,
         CancellationToken cancellationToken = default,
         MessageFilter filter = MessageFilter.All,
-        bool includeSent = false)
+        bool includeSent = false,
+        IReadOnlyList<long>? conversationSeeds = null)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        if (conversationSeeds is { Count: 0 }) return [];
+        using var transaction = connection.BeginTransaction(deferred: true);
+        command.Transaction = transaction;
         command.CommandText = """
+            SELECT Id, DisplayName, EmailAddress, UserName, ImapHost, ImapPort, SmtpHost, SmtpPort,
+                   ImapUseSsl, SmtpUseSsl, Color, IsEnabled, CreatedAt, Signature, SignatureRtf, MicrosoftClientId,
+                   CheckMailOnStartup, CheckMailPeriodically, CheckMailIntervalMinutes, UseImapIdle
+            FROM Accounts WHERE IsEnabled = 1;
+
+            SELECT Id, AccountId, FullName, DisplayName, Role, UidValidity, UidNext,
+                   UnreadCount, TotalCount, LastSyncedAt, HighestModSeq, LastFullSyncAt, ServerMessageCount
+            FROM Folders WHERE Role = $inbox OR ($includeSent = 1 AND Role = $sent);
+
             SELECT m.Id, m.AccountId, m.FolderId, m.Uid, m.MessageId, m.Subject, m.FromName,
                    m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
-                   m.HasAttachments, m.Size, m.ThreadReferences,
-                   a.Id, a.DisplayName, a.EmailAddress, a.UserName, a.ImapHost, a.ImapPort, a.SmtpHost,
-                   a.SmtpPort, a.ImapUseSsl, a.SmtpUseSsl, a.Color, a.IsEnabled, a.CreatedAt, a.Signature, a.SignatureRtf, a.MicrosoftClientId,
-                   a.CheckMailOnStartup, a.CheckMailPeriodically, a.CheckMailIntervalMinutes, a.UseImapIdle,
-                   f.FullName, f.DisplayName, f.Role, f.UidValidity
+                   m.HasAttachments, m.Size, m.ThreadReferences
             FROM Messages m
             JOIN Folders f ON f.Id = m.FolderId
             JOIN Accounts a ON a.Id = m.AccountId
             WHERE (f.Role = $inbox OR ($includeSent = 1 AND f.Role = $sent))
               AND a.IsEnabled = 1
+              /* conversation scope */
               AND ($unread = 0 OR m.IsRead = 0)
               AND ($flagged = 0 OR m.IsFlagged = 1)
               AND ($attachments = 0 OR m.HasAttachments = 1)
-              AND ($search IS NULL OR contains_text(m.Subject, $search) OR contains_text(m.FromName, $search)
-                   OR contains_text(m.FromAddress, $search) OR contains_text(m.Preview, $search)
+              AND ($sender IS NULL OR m.FromAddress = $sender COLLATE mail_address)
+              /* search candidates */
+              AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress, m.Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
                        WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
@@ -852,24 +911,34 @@ public sealed class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$sent", (int)FolderRole.Sent);
         command.Parameters.AddWithValue("$includeSent", includeSent ? 1 : 0);
 
+        if (conversationSeeds is not null)
+            await RestrictToConversationsAsync(connection, command, conversationSeeds, cancellationToken);
+
+        // Share account and folder metadata within a single consistent SQLite snapshot.
+        var accounts = new Dictionary<Guid, MailAccount>();
+        var folders = new Dictionary<long, MailFolder>();
         var result = new List<UnifiedMessage>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
+            var account = ReadAccount(reader, 0);
+            accounts.Add(account.Id, account);
+        }
+        await reader.NextResultAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var folder = ReadFolder(reader, 0);
+            folders.Add(folder.Id, folder);
+        }
+        await reader.NextResultAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
             cancellationToken.ThrowIfCancellationRequested();
             var message = ReadMessage(reader, 0);
-            var account = ReadAccount(reader, 16);
-            var folder = new MailFolder
+            result.Add(new UnifiedMessage
             {
-                Id = message.FolderId,
-                AccountId = message.AccountId,
-                FullName = reader.GetString(36),
-                DisplayName = reader.GetString(37),
-                Role = (FolderRole)reader.GetInt32(38),
-                UidValidity = (uint)reader.GetInt64(39),
-            };
-
-            result.Add(new UnifiedMessage { Message = message, Account = account, Folder = folder });
+                Message = message, Account = accounts[message.AccountId], Folder = folders[message.FolderId]
+            });
         }
 
         return result;
@@ -972,6 +1041,56 @@ public sealed class SqliteMailStore : IMailStore
             body.ReplyInfo is null ? DBNull.Value : JsonSerializer.Serialize(body.ReplyInfo));
         command.Parameters.AddWithValue("$inlineImagesLoaded", body.InlineImagesLoaded ? 1 : 0);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public Task<int> RemoveMovedMessagesAsync(MailFolder source, IReadOnlyList<long> messageIds,
+        CancellationToken cancellationToken = default) =>
+        UpdateSelectedAsync(source, messageIds, null, cancellationToken);
+
+    public Task<int> ChangeStateAsync(MailFolder folder, IReadOnlyList<long> messageIds,
+        MessageStateChange change, CancellationToken cancellationToken = default) =>
+        UpdateSelectedAsync(folder, messageIds, change, cancellationToken);
+
+    private async Task<int> UpdateSelectedAsync(MailFolder folder, IReadOnlyList<long> messageIds,
+        MessageStateChange? change, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        var operation = change switch
+        {
+            null => "DELETE FROM Messages",
+            MessageStateChange.MarkRead or MessageStateChange.MarkUnread => "UPDATE Messages SET IsRead = $value",
+            MessageStateChange.Flag or MessageStateChange.Unflag => "UPDATE Messages SET IsFlagged = $value",
+            _ => throw new ArgumentOutOfRangeException(nameof(change))
+        };
+        command.CommandText = $"""
+            {operation}
+            WHERE FolderId = $folder AND Id IN (SELECT value FROM json_each($ids))
+              AND EXISTS (SELECT 1 FROM Folders WHERE Id = $folder AND AccountId = $account AND UidValidity = $validity);
+            """;
+        if (change.HasValue)
+            command.Parameters.AddWithValue("$value", change is MessageStateChange.MarkRead or MessageStateChange.Flag);
+        command.Parameters.AddWithValue("$folder", folder.Id);
+        command.Parameters.AddWithValue("$account", folder.AccountId.ToString("D"));
+        command.Parameters.AddWithValue("$validity", (long)folder.UidValidity);
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(messageIds));
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken);
+        if (affected != messageIds.Count)
+            throw new InvalidOperationException("The selected messages changed during synchronization.");
+
+        if (change is null or MessageStateChange.MarkRead or MessageStateChange.MarkUnread)
+        {
+            command.CommandText = """
+                UPDATE Folders SET UnreadCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = $folder AND IsRead = 0),
+                                   TotalCount = (SELECT COUNT(*) FROM Messages WHERE FolderId = $folder)
+                WHERE Id = $folder;
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return affected;
     }
 
     public async Task<int?> SetMessageReadAsync(
@@ -1119,12 +1238,20 @@ public sealed class SqliteMailStore : IMailStore
     private static void AddMessageQueryParameters(
         SqliteConnection connection, SqliteCommand command, string? search, MessageFilter filter)
     {
-        connection.CreateFunction<string?, string?, bool>("contains_text",
-            (value, query) => query is not null && value?.Contains(query, StringComparison.OrdinalIgnoreCase) == true,
+        connection.CreateFunction<string, string, string, string, string, bool>("contains_header",
+            (subject, name, address, preview, query) =>
+                subject.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                address.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                preview.Contains(query, StringComparison.OrdinalIgnoreCase),
             isDeterministic: true);
         connection.CreateFunction<string?, string?, string, bool>(
             "contains_body_text", ContainsBodyText, isDeterministic: true);
-        command.Parameters.AddWithValue("$search", string.IsNullOrWhiteSpace(search) ? DBNull.Value : search.Trim());
+        connection.CreateCollation("mail_address", StringComparer.OrdinalIgnoreCase.Compare);
+        var query = MessageSearch.Parse(search);
+        command.Parameters.AddWithValue("$sender", (object?)query.Sender ?? DBNull.Value);
+        AddSearchCandidates(command, query.Text);
+        command.Parameters.AddWithValue("$search", query.Text.Length == 0 ? DBNull.Value : query.Text);
         command.Parameters.AddWithValue("$unread", filter == MessageFilter.Unread);
         command.Parameters.AddWithValue("$flagged", filter == MessageFilter.Flagged);
         command.Parameters.AddWithValue("$attachments", filter == MessageFilter.HasAttachments);

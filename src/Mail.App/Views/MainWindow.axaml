@@ -1,4 +1,4 @@
-<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App">
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:converters="using:Avalonia.Data.Converters" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App">
     <Window.Resources>
         <StreamGeometry x:Key="FlagGeometry">M 2,14 L 2,2 M 2,2 L 12,2 L 9,5 L 12,8 L 2,8 Z</StreamGeometry>
         <DataTemplate x:Key="SidebarItemTemplate">
@@ -39,6 +39,11 @@
         </DataTemplate>
 
         <DataTemplate x:Key="MessageItemTemplate">
+            <DockPanel>
+                <CheckBox DockPanel.Dock="Left" Margin="6,0,0,0" VerticalAlignment="Center"
+                          IsVisible="{Binding DataContext.IsSelecting, RelativeSource={RelativeSource AncestorType=Window}}"
+                          IsChecked="{Binding IsChecked, Mode=OneWay}" AutomationProperties.Name="{Binding ConversationAccessibleLabel}"
+                          Command="{Binding DataContext.CheckRowCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="10" />
@@ -71,12 +76,13 @@
                         <TextBlock DockPanel.Dock="Right" Margin="5,0,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{Binding ConversationBadge}" />
                         <TextBlock FontSize="14" Classes.unread="{Binding ShowUnread}" Text="{Binding SubjectText}" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
-                    <DockPanel Grid.Row="2" Margin="13,4,0,0">
+                    <DockPanel Grid.Row="2" Margin="13,4,0,0" IsVisible="{Binding !DataContext.CompactList, RelativeSource={RelativeSource AncestorType=Window}}">
                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" DockPanel.Dock="Right" Margin="6,0,0,0" Width="12" Height="12" IsVisible="{Binding Message.HasAttachments}" />
                         <TextBlock FontSize="12" Foreground="{DynamicResource MailMuted}" Text="{Binding PreviewText}" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
                 </Grid>
             </Grid>
+            </DockPanel>
         </DataTemplate>
     </Window.Resources>
     <Window.Styles>
@@ -184,7 +190,7 @@
                     </StackPanel>
                     <TextBlock VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc Accounts}" />
                 </DockPanel>
-                <ListBox Classes="folders" Grid.Row="2" Background="Transparent" BorderThickness="0" ItemsSource="{Binding SidebarItems}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" SelectedItem="{Binding SelectedSidebarItem, Mode=TwoWay}" ItemTemplate="{StaticResource SidebarItemTemplate}">
+                <ListBox x:Name="FolderList" Classes="folders" Grid.Row="2" Background="Transparent" BorderThickness="0" ItemsSource="{Binding SidebarItems}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" SelectedItem="{Binding SelectedSidebarItem, Mode=TwoWay}" ItemTemplate="{StaticResource SidebarItemTemplate}">
                     <ListBox.Styles>
                         <Style Selector="ListBoxItem">
                             <Setter Property="IsVisible" Value="{Binding IsVisible}" />
@@ -217,7 +223,54 @@
                 </Grid.RowDefinitions>
                 <Border Padding="16,15,14,12" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,0,0,1">
                     <StackPanel>
-                        <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding FolderTitle}" TextTrimming="CharacterEllipsis" />
+                        <DockPanel IsEnabled="{Binding !ChangingSelection}">
+                            <Button DockPanel.Dock="Right" Classes="quiet" Padding="6,3" Command="{Binding StartSelectionCommand}"
+                                    IsVisible="{Binding !IsSelecting}" IsEnabled="{Binding HasMessages}" Content="{loc:Loc Select}" ToolTip.Tip="{loc:Loc BatchHint}" />
+                            <Button DockPanel.Dock="Right" Classes="quiet" Padding="6,3" Command="{Binding EndSelectionCommand}"
+                                    IsVisible="{Binding IsSelecting}" Content="{loc:Loc Cancel}" />
+                            <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding FolderTitle}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <WrapPanel Margin="0,6,0,0" IsVisible="{Binding IsSelecting}" IsEnabled="{Binding !ChangingSelection}">
+                            <Button Padding="6,4" Command="{Binding CheckAllCommand}" ToolTip.Tip="{loc:Loc BatchAll}" AutomationProperties.Name="{loc:Loc BatchAll}">
+                                <Panel>
+                                    <TextBlock IsVisible="{Binding !AllChecked}" Text="{loc:Loc BatchChooseAll}" />
+                                    <TextBlock IsVisible="{Binding AllChecked}" Text="{loc:Loc BatchClear}" />
+                                </Panel>
+                            </Button>
+                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding CheckedCount}" FontWeight="SemiBold" ToolTip.Tip="{loc:Loc BatchSelected}" />
+                            <StackPanel Orientation="Horizontal" Spacing="4" Margin="6,0,0,0" IsEnabled="{Binding HasCheckedMessages}">
+                                    <Button Padding="6,4" Command="{Binding ApplySelectionCommand}" CommandParameter="{x:Static domain:MessageStateChange.MarkRead}"
+                                            ToolTip.Tip="{loc:Loc MarkRead}" AutomationProperties.Name="{loc:Loc MarkRead}">
+                                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.MailOpen}" />
+                                    </Button>
+                                    <Button Padding="6,4" Command="{Binding ApplySelectionCommand}" CommandParameter="{x:Static domain:MessageStateChange.MarkUnread}"
+                                            ToolTip.Tip="{loc:Loc MarkUnread}" AutomationProperties.Name="{loc:Loc MarkUnread}">
+                                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Mail}" />
+                                    </Button>
+                                    <Button Padding="6,4" Command="{Binding ApplySelectionCommand}" CommandParameter="{x:Static domain:MessageStateChange.Flag}"
+                                            ToolTip.Tip="{loc:Loc Flag}" AutomationProperties.Name="{loc:Loc Flag}">
+                                        <Path Classes="messageFlag" Classes.flagged="true" Data="{StaticResource FlagGeometry}" />
+                                    </Button>
+                                    <Button Padding="6,4" Command="{Binding ApplySelectionCommand}" CommandParameter="{x:Static domain:MessageStateChange.Unflag}"
+                                            ToolTip.Tip="{loc:Loc Unflag}" AutomationProperties.Name="{loc:Loc Unflag}">
+                                        <Path Classes="messageFlag" Classes.flagged="false" Data="{StaticResource FlagGeometry}" />
+                                    </Button>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4" Margin="6,0,0,0" IsEnabled="{Binding HasCheckedMessages}">
+                                <Button Padding="6,4" Command="{Binding MoveSelectionCommand}" CommandParameter="{x:Static domain:FolderRole.Other}"
+                                        ToolTip.Tip="{loc:Loc MoveMessage}" AutomationProperties.Name="{loc:Loc MoveMessage}">
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.FolderMove}" />
+                                </Button>
+                                <Button Padding="6,4" Command="{Binding MoveSelectionCommand}" CommandParameter="{x:Static domain:FolderRole.Archive}"
+                                        ToolTip.Tip="{loc:Loc ArchiveMessage}" AutomationProperties.Name="{loc:Loc ArchiveMessage}">
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Archive}" />
+                                </Button>
+                                <Button Padding="6,4" Command="{Binding MoveSelectionCommand}" CommandParameter="{x:Static domain:FolderRole.Trash}"
+                                        ToolTip.Tip="{loc:Loc Delete}" AutomationProperties.Name="{loc:Loc Delete}">
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Trash}" />
+                                </Button>
+                            </StackPanel>
+                        </WrapPanel>
                         <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource MailMuted}"
                                    Text="{Binding FolderSubtitle}" TextTrimming="CharacterEllipsis" />
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,8,0,0">
@@ -247,7 +300,7 @@
                                 <Button Classes="quiet" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc ClearSearch}" Command="{Binding ClearSearchCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" IsVisible="{Binding HasSearchText}" ToolTip.Tip="{loc:Loc ClearSearch}">
                                     <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Close}" Width="12" Height="12" />
                                 </Button>
-                                <TextBox PlaceholderText="{loc:Loc Search}" Padding="4,0" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Search}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource MailText}" Text="{Binding SearchText}">
+                                <TextBox x:Name="MailSearch" PlaceholderText="{loc:Loc Search}" Padding="4,0" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Search}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource MailText}" Text="{Binding SearchText}">
                                     <TextBox.KeyBindings>
                                         <input:KeyBinding Command="{Binding SearchCommand}" Gesture="Enter" />
                                         <input:KeyBinding Command="{Binding ClearSearchCommand}" Gesture="Escape" />
@@ -258,7 +311,7 @@
                     </StackPanel>
                 </Border>
                 <Grid Grid.Row="1">
-                    <ListBox Classes="messages" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource MessageItemTemplate}" ItemsSource="{Binding Messages}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding SelectedMessage, Mode=TwoWay}" />
+                    <ListBox x:Name="MessageList" Classes="messages" IsEnabled="{Binding !ChangingSelection}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource MessageItemTemplate}" ItemsSource="{Binding Messages}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItem="{Binding SelectedMessage, Mode=TwoWay}" />
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{Binding !HasMessages}">
                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Mail}" Width="30" Height="30" Stroke="{DynamicResource MailAccent}" />
                         <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" FontSize="14" Foreground="{DynamicResource MailMuted}" IsVisible="{Binding !IsMessageListFiltered}" Text="{loc:Loc NoMessages}" />
@@ -273,7 +326,7 @@
             <Border Grid.Column="4" CornerRadius="12" Background="{DynamicResource MailPanel}"
                     BorderBrush="{DynamicResource MailBorder}" BorderThickness="1" ClipToBounds="True">
                 <Grid>
-                    <Grid IsVisible="{Binding HasSelectedMessage}">
+                    <Grid IsVisible="{Binding HasSelectedMessage}" IsEnabled="{Binding !ChangingSelection}">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -352,7 +405,14 @@
                                         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="White" Text="{Binding ReadingMessage.SenderInitials}" />
                                     </Border>
                                     <StackPanel Margin="10,0,0,0">
-                                        <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding ReadingMessage.FromLine}" TextTrimming="CharacterEllipsis" />
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Classes="quiet" Padding="5,2" MinHeight="22" Margin="4,0,0,0"
+                                                    Command="{Binding SearchSenderCommand}" IsVisible="{Binding ReadingMessage.CanSearchSender}"
+                                                    AutomationProperties.Name="{loc:Loc SearchSender}" ToolTip.Tip="{loc:Loc SearchSender}">
+                                                <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Search}" Width="12" Height="12" />
+                                            </Button>
+                                            <TextBlock FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding ReadingMessage.FromLine}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
                                         <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
                                             <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc Account}" />
                                             <TextBlock Margin="4,0,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{Binding ReadingMessage.AccountLabel}" TextTrimming="CharacterEllipsis" />
@@ -393,7 +453,12 @@
                                                             <TextBlock MaxWidth="220" FontSize="12" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" />
                                                             <TextBlock FontSize="10" Foreground="{DynamicResource MailMuted}" Text="{Binding SizeText}" />
                                                         </StackPanel>
-                                                        <Button Width="24" Height="24" Margin="8,0,0,0" Padding="0" Command="{Binding DataContext.OpenAttachmentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Focusable="False" AutomationProperties.Name="{loc:Loc OpenAttachment}" ToolTip.Tip="{loc:Loc OpenAttachment}">
+                                                        <Button Width="24" Height="24" Margin="6,0,0,0" Padding="0" IsVisible="{Binding CanPreview}"
+                                                                Command="{Binding DataContext.PreviewAttachmentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                                                AutomationProperties.Name="{loc:Loc PreviewAttachment}" ToolTip.Tip="{loc:Loc PreviewAttachment}">
+                                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Search}" />
+                                                        </Button>
+                                                        <Button Width="24" Height="24" Margin="2,0,0,0" Padding="0" Command="{Binding DataContext.OpenAttachmentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Focusable="False" AutomationProperties.Name="{loc:Loc OpenAttachment}" ToolTip.Tip="{loc:Loc OpenAttachment}">
                                                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.External}" />
                                                         </Button>
                                                         <Button Width="24" Height="24" Margin="2,0,0,0" Padding="0" Command="{Binding DataContext.SaveAttachmentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Focusable="False" AutomationProperties.Name="{loc:Loc SaveAttachment}" ToolTip.Tip="{loc:Loc SaveAttachment}">
@@ -408,7 +473,7 @@
                             </StackPanel>
                         </Border>
                         <!-- The native WebView must stay inside the rounded bottom corners. -->
-                        <mail:HtmlMessageView Grid.Row="2" Margin="7,0,7,7" Html="{Binding MessageHtml}" />
+                        <mail:HtmlMessageView Zoom="{Binding ReadingZoom}" Grid.Row="2" Margin="7,0,7,7" Html="{Binding MessageHtml}" />
                     </Grid>
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{Binding !HasSelectedMessage}">
                         <Border Width="64" Height="64" HorizontalAlignment="Center" Background="{DynamicResource MailSurface}" CornerRadius="21">
@@ -436,7 +501,17 @@
             </Border>
         </Grid>
         <Border Grid.Row="2" Padding="16,6" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                    <TextBlock VerticalAlignment="Center" Text="{Binding PendingMoveText}" />
+                    <Button Command="{Binding UndoMoveCommand}" Content="{loc:Loc UndoMove}" Padding="8,3"
+                            IsVisible="{Binding PendingMoveText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                    <StackPanel Orientation="Horizontal" IsVisible="{Binding HasSelectedMessage}" Spacing="2">
+                        <Button Classes="quiet" Padding="6,2" Content="&#8722;" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{loc:Loc PreviewOut}" AutomationProperties.Name="{loc:Loc PreviewOut}" />
+                        <Button Classes="quiet" Padding="6,2" Content="{Binding ReadingZoom, StringFormat='{}{0}%'}" Command="{Binding ResetZoomCommand}" ToolTip.Tip="{loc:Loc ResetZoom}" />
+                        <Button Classes="quiet" Padding="6,2" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{loc:Loc PreviewIn}" AutomationProperties.Name="{loc:Loc PreviewIn}" />
+                    </StackPanel>
+                </StackPanel>
                 <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
                            Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
                 <ProgressBar Grid.Column="1" Width="112" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"

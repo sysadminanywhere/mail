@@ -13,6 +13,15 @@ namespace Mail.App.Controls;
 
 public sealed class HtmlMessageView : Grid
 {
+    public static readonly StyledProperty<int> ZoomProperty =
+        AvaloniaProperty.Register<HtmlMessageView, int>(nameof(Zoom), 100);
+
+    public int Zoom
+    {
+        get => GetValue(ZoomProperty);
+        set => SetValue(ZoomProperty, value);
+    }
+
     public static readonly StyledProperty<string?> HtmlProperty =
         AvaloniaProperty.Register<HtmlMessageView, string?>(nameof(Html));
 
@@ -108,7 +117,7 @@ public sealed class HtmlMessageView : Grid
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == HtmlProperty)
+        if (change.Property == HtmlProperty || change.Property == ZoomProperty)
         {
             if (string.IsNullOrEmpty(Html))
             {
@@ -139,7 +148,8 @@ public sealed class HtmlMessageView : Grid
             html = html[doctype.Length..];
 
         var policy = $"""<meta http-equiv="Content-Security-Policy" content="{MessageHtmlRenderer.ContentPolicy}"><meta name="referrer" content="no-referrer">""";
-        var document = doctype + policy + html;
+        var zoom = Math.Clamp(Zoom, 50, 200);
+        var document = doctype + policy + $"<style>html {{ zoom: {zoom}% !important; }}</style>" + html;
         ClearTemporaryDocument();
 
         try
@@ -200,6 +210,7 @@ public sealed class HtmlMessageView : Grid
             return;
 
         var reason = LocalizationService.Instance["WebViewUnavailable"];
+        _fallback.FontSize = 14 * Math.Clamp(Zoom, 50, 200) / 100d;
         _fallback.Text = $"{reason}\n\n{MessageText.FromHtml(Html, '\n')}";
         _fallbackScroll.IsVisible = true;
         _web.IsVisible = false;

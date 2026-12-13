@@ -45,6 +45,7 @@
   <data name="NoAccountsText" xml:space="preserve"><value>Добавьте почтовый ящик, чтобы читать и отправлять письма.</value></data>
   <data name="AddFirstAccount" xml:space="preserve"><value>Добавить аккаунт</value></data>
   <data name="SearchPlaceholder" xml:space="preserve"><value>Поиск писем</value></data>
+  <data name="SearchSender" xml:space="preserve"><value>Найти письма от этого отправителя</value></data>
   <data name="Search" xml:space="preserve"><value>Найти</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>Очистить</value></data>
   <data name="NoSubject" xml:space="preserve"><value>(без темы)</value></data>
@@ -130,6 +131,16 @@
   <data name="NoJunkFolder" xml:space="preserve"><value>Для этого аккаунта не найдена папка «Спам».</value></data>
   <data name="NoInboxFolder" xml:space="preserve"><value>Для этого аккаунта не найдена папка «Входящие».</value></data>
   <data name="Move" xml:space="preserve"><value>Переместить</value></data>
+  <data name="BatchNoTrash" xml:space="preserve"><value>Нет отдельной корзины. Письма не перемещены.</value></data>
+  <data name="BatchTrashConfirm" xml:space="preserve"><value>Переместить выбранные письма в корзину каждого аккаунта? Количество писем — {0}.</value></data>
+  <data name="BatchSyncPending" xml:space="preserve"><value>Обновите почту для синхронизации папок назначения.</value></data>
+  <data name="BatchDone" xml:space="preserve"><value>Обновлено писем — {0}.</value></data>
+  <data name="BatchPartial" xml:space="preserve"><value>Обновлено писем — {0} из {1}. Обновите почту для проверки остальных.</value></data>
+  <data name="BatchHint" xml:space="preserve"><value>Выбрать только подходящие письма, в том числе внутри цепочек</value></data>
+  <data name="BatchAll" xml:space="preserve"><value>Выбрать все или снять выделение</value></data>
+  <data name="BatchChooseAll" xml:space="preserve"><value>Все</value></data>
+  <data name="BatchClear" xml:space="preserve"><value>Сбросить</value></data>
+  <data name="BatchSelected" xml:space="preserve"><value>Выбрано</value></data>
   <data name="Select" xml:space="preserve"><value>Выбрать</value></data>
   <data name="NewFolder" xml:space="preserve"><value>Новая папка</value></data>
   <data name="FolderName" xml:space="preserve"><value>Имя папки</value></data>
@@ -157,6 +168,8 @@
   <data name="NewMessage" xml:space="preserve"><value>Новое письмо</value></data>
   <data name="ComposeTitle" xml:space="preserve"><value>Новое письмо</value></data>
   <data name="Send" xml:space="preserve"><value>Отправить</value></data>
+  <data name="SendCountdown" xml:space="preserve"><value>Отправка через {0} с</value></data>
+  <data name="UndoSend" xml:space="preserve"><value>Отменить отправку</value></data>
   <data name="Sending" xml:space="preserve"><value>Отправка…</value></data>
   <data name="MessageSent" xml:space="preserve"><value>Письмо отправлено</value></data>
   <data name="SendFailed" xml:space="preserve"><value>Не удалось отправить письмо</value></data>
@@ -167,6 +180,14 @@
   <data name="DeleteMessageConfirm" xml:space="preserve"><value>Удалить это письмо?</value></data>
   <data name="Attachments" xml:space="preserve"><value>Вложения</value></data>
   <data name="Attach" xml:space="preserve"><value>Прикрепить файл</value></data>
+  <data name="PreviewAttachment" xml:space="preserve"><value>Предпросмотр вложения</value></data>
+  <data name="PreviewFailed" xml:space="preserve"><value>Не удалось показать файл.</value></data>
+  <data name="PreviewLoading" xml:space="preserve"><value>Загрузка…</value></data>
+  <data name="PreviewNext" xml:space="preserve"><value>Следующая страница</value></data>
+  <data name="PreviewPrevious" xml:space="preserve"><value>Предыдущая страница</value></data>
+  <data name="PreviewFit" xml:space="preserve"><value>Вписать</value></data>
+  <data name="PreviewIn" xml:space="preserve"><value>Увеличить</value></data>
+  <data name="PreviewOut" xml:space="preserve"><value>Уменьшить</value></data>
   <data name="OpenAttachment" xml:space="preserve"><value>Открыть</value></data>
   <data name="SaveAttachment" xml:space="preserve"><value>Сохранить как…</value></data>
   <data name="RemoveAttachment" xml:space="preserve"><value>Убрать</value></data>
@@ -248,6 +269,10 @@
   <data name="FormatAlignRight" xml:space="preserve"><value>По правому краю</value></data>
   <data name="FormatFontSize" xml:space="preserve"><value>Размер шрифта</value></data>
   <data name="FormatStrikethrough" xml:space="preserve"><value>Зачёркнутый</value></data>
+  <data name="CompactList" xml:space="preserve"><value>Компактный список без текста письма</value></data>
+  <data name="PendingMove" xml:space="preserve"><value>Изменения для писем ({0}) через {1} с</value></data>
+  <data name="ResetZoom" xml:space="preserve"><value>Сбросить масштаб</value></data>
+  <data name="UndoMove" xml:space="preserve"><value>Отменить</value></data>
   <data name="GroupConversations" xml:space="preserve"><value>Группировать письма в цепочки в едином входящем</value></data>
   <data name="ConversationMessages" xml:space="preserve"><value>Письма в цепочке</value></data>
   <data name="ConversationUnreadCount" xml:space="preserve"><value>{0} непроч. · {1} всего</value></data>

@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Mail.App.Localization;
 using Mail.App.Services;
+using System.IO;
+using Mail.Core;
 using Mail.Core.Abstractions;
 using Mail.Core.Domain;
 using Microsoft.Extensions.Logging;
@@ -15,6 +17,18 @@ public sealed partial class ComposeViewModel : ObservableObject
     private readonly IMailSender _mailSender;
     private readonly ILogger<ComposeViewModel>? _logger;
     private Guid? _draftId;
+    private MailDraft? _original;
+    private readonly Dictionary<ComposeAttachmentItem, string> _copies = [];
+    private Task _saving = Task.CompletedTask;
+    private CancellationTokenSource? _undo;
+
+    [ObservableProperty]
+    private bool canUndoSend;
+
+    [RelayCommand]
+    private void UndoSend() => _undo?.Cancel();
+
+    private string AttachmentPath(ComposeAttachmentItem item) => _copies.GetValueOrDefault(item, item.FilePath);
     private MailReplyThread? _replyThread;
     private string _quotedBody = string.Empty;
     private string _insertedSignature = string.Empty;
@@ -35,7 +49,8 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public Func<string>? ReadBody { get; set; }
 
-    public Func<(string? Html, string? RichText)>? ReadFormatting { get; set; }
+    public Func<string?>? ReadHtml { get; set; }
+    public Func<string?>? ReadRichText { get; set; }
 
     public ObservableCollection<MailAccount> Accounts { get; } = [];
 
@@ -88,6 +103,9 @@ public sealed partial class ComposeViewModel : ObservableObject
         MailReplyThread? replyThread = null)
     {
         SelectedAccount = null;
+        HasAutoSave = false;
+        _original = draft;
+        _copies.Clear();
         _draftId = draft?.Id;
         _replyThread = draft?.ReplyThread ?? replyThread;
         IsSavedDraft = draft is not null;
@@ -177,13 +195,36 @@ public sealed partial class ComposeViewModel : ObservableObject
         }
 
         IsBusy = true;
-        ShowStatus(LocalizationService.Instance["Sending"], InfoBarSeverity.Informational);
-
         try
         {
-            var paths = Attachments.Select(a => a.FilePath).ToList();
+            using var undo = new CancellationTokenSource();
+            _undo = undo;
+            CanUndoSend = true;
+            try
+            {
+                for (var seconds = 5; seconds > 0; seconds--)
+                {
+                    ShowStatus(string.Format(LocalizationService.Instance["SendCountdown"], seconds), InfoBarSeverity.Informational);
+                    await Task.Delay(1000, undo.Token);
+                }
+                undo.Token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (undo.IsCancellationRequested)
+            {
+                HasStatus = false;
+                return;
+            }
+            finally
+            {
+                CanUndoSend = false;
+                _undo = null;
+            }
+
+            ShowStatus(LocalizationService.Instance["Sending"], InfoBarSeverity.Informational);
+            await _saving;
+            var paths = Attachments.Select(AttachmentPath).ToList();
             var savedToSent = await _mailSender.SendAsync(SelectedAccount, To, Subject, ReadBody?.Invoke() ?? Body, paths, cc: Cc, bcc: Bcc,
-                replyThread: _replyThread, htmlBody: ReadFormatting?.Invoke().Html);
+                replyThread: _replyThread, htmlBody: ReadHtml?.Invoke());
             if (_draftId is { } draftId)
             {
                 try
@@ -211,6 +252,93 @@ public sealed partial class ComposeViewModel : ObservableObject
         }
     }
 
+    public bool HasAutoSave { get; private set; }
+
+    public async Task<bool> AutoSaveAsync(string? richText = null)
+    {
+        if (IsBusy || SelectedAccount is null || !_saving.IsCompleted)
+            return false;
+
+        var success = false;
+        async Task SaveAsync()
+        {
+            try
+            {
+                await PersistAsync(richText);
+                success = true;
+            }
+            catch (Exception ex)
+            {
+                ShowStatus(ex.Message, InfoBarSeverity.Error);
+            }
+        }
+
+        HasAutoSave = true;
+        _saving = SaveAsync();
+        await _saving;
+        return success;
+    }
+
+    private async Task PersistAsync(string? richText = null)
+    {
+        var items = Attachments.ToArray();
+        var paths = new string[items.Length];
+        var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount!.Id, To, Cc, Bcc, Subject,
+            ReadBody?.Invoke() ?? Body, paths, DateTimeOffset.UtcNow, _replyThread, richText ?? ReadRichText?.Invoke());
+        var root = Path.Combine(AppPaths.DataDirectory, "DraftAttachments");
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            var source = AttachmentPath(item);
+            if (Path.GetDirectoryName(Path.GetDirectoryName(source)) == root && File.Exists(source))
+            {
+                paths[i] = source;
+                continue;
+            }
+
+            var directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
+            var destination = Path.Combine(directory, item.FileName);
+            await Task.Run(() =>
+            {
+                using var input = File.OpenRead(source);
+                Directory.CreateDirectory(directory);
+                using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
+                input.CopyTo(output);
+            });
+            _copies[item] = paths[i] = destination;
+        }
+
+        await _store.SaveDraftAsync(draft);
+        _draftId = draft.Id;
+        IsSavedDraft = true;
+    }
+
+    public async Task<bool> DiscardChangesAsync()
+    {
+        IsBusy = true;
+        try
+        {
+            await _saving;
+            if (_draftId is { } id)
+            {
+                if (_original is null)
+                    await _store.DeleteDraftAsync(id);
+                else
+                    await _store.SaveDraftAsync(_original);
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(ex.Message, InfoBarSeverity.Error);
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     [RelayCommand]
     private async Task SaveDraftAsync()
     {
@@ -228,11 +356,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount.Id, To, Cc, Bcc, Subject, ReadBody?.Invoke() ?? Body,
-                Attachments.Select(attachment => attachment.FilePath).ToArray(), DateTimeOffset.UtcNow, _replyThread,
-                ReadFormatting?.Invoke().RichText);
-            await _store.SaveDraftAsync(draft);
-            _draftId = draft.Id;
+            await _saving;
+            await PersistAsync();
             RequestClose?.Invoke(this, false);
         }
         catch (Exception ex)
@@ -262,6 +387,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         IsBusy = true;
         try
         {
+            await _saving;
             await _store.DeleteDraftAsync(draftId);
             RequestClose?.Invoke(this, false);
         }
