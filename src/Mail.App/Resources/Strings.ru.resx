@@ -136,12 +136,12 @@
   <data name="BatchSyncPending" xml:space="preserve"><value>Обновите почту для синхронизации папок назначения.</value></data>
   <data name="BatchDone" xml:space="preserve"><value>Обновлено писем — {0}.</value></data>
   <data name="BatchPartial" xml:space="preserve"><value>Обновлено писем — {0} из {1}. Обновите почту для проверки остальных.</value></data>
-  <data name="BatchHint" xml:space="preserve"><value>Выбрать только подходящие письма, в том числе внутри цепочек</value></data>
+  <data name="BatchHint" xml:space="preserve"><value>Нажимайте на письма для выбора. Ctrl (Cmd на macOS) и щелчок меняют выбор строки, Shift и щелчок выделяют диапазон.</value></data>
   <data name="BatchAll" xml:space="preserve"><value>Выбрать все или снять выделение</value></data>
   <data name="BatchChooseAll" xml:space="preserve"><value>Все</value></data>
   <data name="BatchClear" xml:space="preserve"><value>Сбросить</value></data>
   <data name="BatchSelected" xml:space="preserve"><value>Выбрано</value></data>
-  <data name="Select" xml:space="preserve"><value>Выбрать</value></data>
+  <data name="Select" xml:space="preserve"><value>Выбрать письма</value></data>
   <data name="NewFolder" xml:space="preserve"><value>Новая папка</value></data>
   <data name="FolderName" xml:space="preserve"><value>Имя папки</value></data>
   <data name="CreateFolder" xml:space="preserve"><value>Создать папку</value></data>
@@ -270,9 +270,7 @@
   <data name="FormatFontSize" xml:space="preserve"><value>Размер шрифта</value></data>
   <data name="FormatStrikethrough" xml:space="preserve"><value>Зачёркнутый</value></data>
   <data name="CompactList" xml:space="preserve"><value>Компактный список без текста письма</value></data>
-  <data name="PendingMove" xml:space="preserve"><value>Изменения для писем ({0}) через {1} с</value></data>
   <data name="ResetZoom" xml:space="preserve"><value>Сбросить масштаб</value></data>
-  <data name="UndoMove" xml:space="preserve"><value>Отменить</value></data>
   <data name="GroupConversations" xml:space="preserve"><value>Группировать письма в цепочки в едином входящем</value></data>
   <data name="ConversationMessages" xml:space="preserve"><value>Письма в цепочке</value></data>
   <data name="ConversationUnreadCount" xml:space="preserve"><value>{0} непроч. · {1} всего</value></data>

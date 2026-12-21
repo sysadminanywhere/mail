@@ -10,6 +10,8 @@ namespace Mail.App.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    private MessageListItem? _selectionAnchor;
+
     [ObservableProperty]
     private bool isSelecting;
 
@@ -34,6 +36,7 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private void EndSelection()
     {
+        _selectionAnchor = null;
         if (CheckedCount != 0)
             foreach (var row in Messages)
                 row.IsChecked = false;
@@ -46,9 +49,36 @@ public sealed partial class MainViewModel
     private void CheckRow(MessageListItem row)
     {
         if (!IsSelecting || ChangingSelection) return;
-        row.IsChecked = !row.IsChecked;
-        CheckedRows += row.IsChecked ? 1 : -1;
-        CheckedCount += row.IsChecked ? row.BatchCount : -row.BatchCount;
+        _selectionAnchor = row;
+        SetRowChecked(row, !row.IsChecked);
+    }
+
+    [RelayCommand]
+    private void CheckRange(MessageListItem row)
+    {
+        if (!IsSelecting || ChangingSelection) return;
+        var index = Messages.IndexOf(row);
+        if (index < 0) return;
+
+        var anchor = _selectionAnchor ?? SelectedMessage ?? row;
+        var start = Messages.IndexOf(anchor);
+        if (start < 0)
+        {
+            anchor = row;
+            start = index;
+        }
+
+        _selectionAnchor = anchor;
+        for (var i = Math.Min(start, index); i <= Math.Max(start, index); i++)
+            SetRowChecked(Messages[i], true);
+    }
+
+    private void SetRowChecked(MessageListItem row, bool check)
+    {
+        if (row.IsChecked == check) return;
+        row.IsChecked = check;
+        CheckedRows += check ? 1 : -1;
+        CheckedCount += check ? row.BatchCount : -row.BatchCount;
     }
 
     [RelayCommand]
@@ -134,9 +164,8 @@ public sealed partial class MainViewModel
             var targets = destination is { } role
                 ? await ChooseDestinationsAsync(batches.Select(batch => batch.First()), role, total)
                 : null;
-            if (destination.HasValue && (targets is null || !IsSelecting)) return;
+            if (destination.HasValue && (targets is null || !IsSelecting || _disposed)) return;
 
-            if (targets is not null && !await WaitForMoveAsync(total)) return;
             var movedTo = new Dictionary<long, (MailAccount Account, MailFolder Folder)>();
             foreach (var batch in batches)
             {

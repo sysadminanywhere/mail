@@ -89,6 +89,10 @@ public sealed class HtmlMessageView : Grid
         };
         _web.NavigationCompleted += (_, args) =>
         {
+            // Canceled link navigation can complete after the message is already visible.
+            if (!_renderDeadline.IsEnabled)
+                return;
+
             if (args.IsSuccess && !string.IsNullOrEmpty(Html))
             {
                 _renderDeadline.Stop();

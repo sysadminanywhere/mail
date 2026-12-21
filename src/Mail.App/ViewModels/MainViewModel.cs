@@ -807,14 +807,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> RemoveMessageAsync(MessageListItem item, Func<Task> changeOnServer)
     {
-        if (!_movingOrDeletingMessages.Add(item.Message.Id))
+        if (_disposed || !_movingOrDeletingMessages.Add(item.Message.Id))
         {
             return false;
         }
 
         try
         {
-            if (!await WaitForMoveAsync(1)) return false;
             var wasUnread = item.IsUnread;
             await changeOnServer();
             await _store.DeleteMessageAsync(item.Message.Id);
@@ -1981,7 +1980,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CancelRemoteImageLoad();
         if (_disposed) return;
         _disposed = true;
-        _pendingMove?.Cancel();
         _indexLifetime.Cancel();
         _indexLifetime.Dispose();
         _syncTimer.Stop();

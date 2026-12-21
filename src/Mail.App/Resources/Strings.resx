@@ -136,12 +136,12 @@
   <data name="BatchSyncPending" xml:space="preserve"><value>Refresh to update the destination folders.</value></data>
   <data name="BatchDone" xml:space="preserve"><value>Updated {0} messages.</value></data>
   <data name="BatchPartial" xml:space="preserve"><value>Updated {0} of {1} messages. Refresh to check the remaining messages.</value></data>
-  <data name="BatchHint" xml:space="preserve"><value>Select matching messages only, including matches in conversations</value></data>
+  <data name="BatchHint" xml:space="preserve"><value>Click rows to select messages. Ctrl-click (Cmd-click on macOS) toggles rows and Shift-click selects a range.</value></data>
   <data name="BatchAll" xml:space="preserve"><value>Select all or clear selection</value></data>
   <data name="BatchChooseAll" xml:space="preserve"><value>All</value></data>
   <data name="BatchClear" xml:space="preserve"><value>Clear</value></data>
   <data name="BatchSelected" xml:space="preserve"><value>Selected</value></data>
-  <data name="Select" xml:space="preserve"><value>Select</value></data>
+  <data name="Select" xml:space="preserve"><value>Select messages</value></data>
   <data name="NewFolder" xml:space="preserve"><value>New folder</value></data>
   <data name="FolderName" xml:space="preserve"><value>Folder name</value></data>
   <data name="CreateFolder" xml:space="preserve"><value>Create folder</value></data>
@@ -270,9 +270,7 @@ Subject: {2}</value></data>
   <data name="FormatFontSize" xml:space="preserve"><value>Font size</value></data>
   <data name="FormatStrikethrough" xml:space="preserve"><value>Strikethrough</value></data>
   <data name="CompactList" xml:space="preserve"><value>Compact list without message previews</value></data>
-  <data name="PendingMove" xml:space="preserve"><value>Pending changes: {0} messages · {1} s</value></data>
   <data name="ResetZoom" xml:space="preserve"><value>Reset zoom</value></data>
-  <data name="UndoMove" xml:space="preserve"><value>Undo</value></data>
   <data name="GroupConversations" xml:space="preserve"><value>Group conversations in the unified inbox</value></data>
   <data name="ConversationMessages" xml:space="preserve"><value>Messages in this conversation</value></data>
   <data name="ConversationUnreadCount" xml:space="preserve"><value>{0} unread · {1} total</value></data>

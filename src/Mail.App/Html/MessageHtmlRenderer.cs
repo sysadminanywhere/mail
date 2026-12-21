@@ -116,6 +116,16 @@ public static class MessageHtmlRenderer
                     return attribute;
                 }).ToList();
 
+                if ((element.Id == HtmlTagId.A || element.Name.Equals("area", StringComparison.OrdinalIgnoreCase)) &&
+                    attributes.FirstOrDefault(attribute => attribute.Name.Equals("href", StringComparison.OrdinalIgnoreCase))?.Value is { } href &&
+                    Uri.TryCreate(WebUtility.HtmlDecode(href), UriKind.Absolute, out var link) &&
+                    link.Scheme is "http" or "https" or "mailto")
+                {
+                    // Send external links to NewWindowRequested without navigating the message preview.
+                    attributes.RemoveAll(attribute => attribute.Name.Equals("target", StringComparison.OrdinalIgnoreCase));
+                    attributes.Add(new HtmlAttribute("target", "_blank"));
+                }
+
                 if (element.Id == HtmlTagId.Image || inPicture && element.Id == HtmlTagId.Source)
                 {
                     var source = attributes.FirstOrDefault(attribute => attribute.Id == HtmlAttributeId.Src)?.Value;

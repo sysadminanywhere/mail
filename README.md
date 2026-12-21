@@ -8,7 +8,7 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 
 - **One inbox for all your accounts.** Read incoming mail together or browse each account's folders separately. The unified inbox groups replies into conversations, including synced sent messages. You can turn grouping off in Settings.
 - **Find messages quickly.** Sort by date, sender, or subject. Filter by unread status, flags, or attachments, and search the full text of downloaded messages, including sent replies in unified inbox conversations. Click the search icon beside a sender or type `from:alex@example.com invoice` to match an exact address and optional text. Mail builds a local SQLite FTS5 index in the background. Search includes messages awaiting indexing and supports one- and two-character queries.
-- **Update messages together.** Click Select, check rows or choose All, then mark messages read or unread, add or remove flags, move, archive or delete. For a move, choose a destination for each account. Bulk deletion asks for confirmation and moves messages to Trash. If any account lacks a separate Trash folder, the operation stops before moving anything. The counter includes only matching messages in each conversation. Sent replies are included only when they match an active search.
+- **Update messages together.** Click Select and click rows, or use Ctrl-click (Cmd-click on macOS) to toggle individual rows and Shift-click to select a range. Choose All to select every matching row. You can then mark messages read or unread, add or remove flags, move, archive or delete. For a move, choose a destination for each account. Bulk deletion asks for confirmation and moves messages to Trash. If any account lacks a separate Trash folder, the operation stops before moving anything. The counter includes only matching messages in each conversation. Sent replies are included only when they match an active search.
 - **Preview attachments.** Use the magnifier beside a PDF, PNG, JPEG, GIF, WebP or BMP to view it inside Mail. Navigate PDF pages, zoom, fit to the window or press Esc to close. Animated images show the first frame. Images over 40 megapixels and password-protected PDFs require an external viewer.
 - **Write formatted emails.** Add links, lists, and attachments, save local drafts, and set a formatted signature for each account.
 - **Recover work in progress.** Changes are saved locally every 15 seconds. After an interruption, reopen the message from Local drafts. Saving copies attachments into the app's data folder. Discarding changes restores the draft you opened or removes a new autosave.
@@ -19,7 +19,7 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 
 ## Install
 
-See [what changed in Mail 0.5.0](docs/releases/v0.5.0.md).
+See [what changed in Mail 0.5.1](docs/releases/v0.5.1.md).
 
 Download the installer for your platform from [GitHub Releases](https://github.com/sysadminanywhere/mail/releases). The installers include the .NET runtime.
 
@@ -61,7 +61,7 @@ Mail checks each account at startup and every 10 minutes by default. In the acco
 
 ## Reading and organizing mail
 
-Right-click a message to change its read status, flag, move, archive or delete it. Drag a message onto another folder in the same account to move it. Use Select for batches. After requesting a move, archive or deletion, you have five seconds to cancel in the status bar before Mail sends the operation to the server.
+Right-click a message to change its read status, flag, move, archive or delete it. Drag a message onto another folder in the same account to move it.
 
 Enable **Compact list** in Settings to hide preview lines. Use the reading pane zoom controls in the status bar to adjust the message from 50% to 200%. Click the percentage to restore 100%. Both settings persist between sessions.
 

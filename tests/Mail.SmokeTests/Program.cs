@@ -472,7 +472,8 @@ internal static class Program
             <img srcset="https://example.test/small.png 1x, https://example.test/large.png 2x">
             <picture><source srcset="https://example.test/logo.svg"><img src="https://example.test/fallback.png"></picture>
             <audio><source src="https://example.test/audio.png"></audio>
-            <a href="https://example.test/link.png">Link</a>
+            <a href="https://example.test/link.png?a=1&amp;b=2" target="_self">Link</a>
+            <a href="#details">Details</a>
             """ };
         var sources = new HashSet<Uri>();
         var blocked = MessageHtmlRenderer.Render(body, dark: false, remoteSources: sources);
@@ -485,7 +486,9 @@ internal static class Program
         var rendered = MessageHtmlRenderer.Render(body, dark: false, remoteImages: imageData);
         foreach (var source in sources)
             if (rendered.Contains(source.AbsoluteUri)) throw new Exception($"Image URL not replaced: {source}");
-        Check(rendered.Contains("data:image/svg+xml;base64,AAAA") && rendered.Contains("https://example.test/link.png"));
+        Check(rendered.Contains("data:image/svg+xml;base64,AAAA"));
+        Check(rendered.Contains("""<a href="https://example.test/link.png?a=1&amp;b=2" target="_blank">"""));
+        Check(rendered.Contains("""<a href="#details">"""));
     }
 
     private static async Task CheckRecoveryAsync(SqliteMailStore store, MailAccount account)
@@ -1066,6 +1069,11 @@ internal static class Program
         Check(await store.GetMessageAsync(other) is { IsFlagged: false });
         recorder.FailingAccount = null;
         vm.StartSelectionCommand.Execute(null);
+        vm.CheckRowCommand.Execute(vm.Messages[^1]);
+        vm.CheckRangeCommand.Execute(vm.Messages[0]);
+        Check(vm.AllChecked && vm.CheckedCount == 4 && vm.Messages.All(row => row.IsChecked));
+        vm.CheckRowCommand.Execute(vm.Messages[^1]);
+        Check(!vm.AllChecked && vm.CheckedRows == vm.Messages.Count - 1 && !vm.Messages[^1].IsChecked);
         vm.CheckAllCommand.Execute(null);
         await vm.ApplySelectionCommand.ExecuteAsync(MessageStateChange.Unflag);
         Check(await store.GetMessageAsync(parent) is { IsFlagged: false });
@@ -1141,11 +1149,6 @@ internal static class Program
         vm.GroupConversations = true;
         await vm.SearchCommand.ExecuteAsync(null);
         vm.SelectedMessage = vm.Messages.Single(row => row.Message.Id == reply);
-        var cancelledDelete = vm.DeleteMessageCommand.ExecuteAsync(null);
-        Check(vm.PendingMoveText is not null);
-        vm.UndoMoveCommand.Execute(null);
-        await cancelledDelete;
-        Check(vm.PendingMoveText is null && await store.GetMessageAsync(reply) is not null);
         vm.CompactList = true;
         vm.ZoomInCommand.Execute(null);
         Check(AppSettings.Load() is { CompactList: true, ReadingZoom: 110 });
@@ -1177,11 +1180,6 @@ internal static class Program
             vm.CheckRowCommand.Execute(row);
         Check(vm.CheckedCount == 2);
         await store.UpdateSearchIndexAsync();
-        var cancelledMove = vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Archive);
-        Check(vm.PendingMoveText is not null);
-        vm.UndoMoveCommand.Execute(null);
-        await cancelledMove;
-        Check(vm.IsSelecting && recorder.Moves.Count == 0 && !vm.ChangingSelection);
         await vm.MoveSelectionCommand.ExecuteAsync(FolderRole.Archive);
         Check(recorder.Moves.Single().Target == archive.Id);
         Check(recorder.Moves.Single().Ids.ToHashSet().SetEquals([unrelated, second]));

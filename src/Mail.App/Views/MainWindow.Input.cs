@@ -43,10 +43,8 @@ public partial class MainWindow
         if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(v => v is TextBox or ComboBox))
             return;
 
-        if (control && e.Key == Key.Z && vm.PendingMoveText is not null)
-            vm.UndoMoveCommand.Execute(null);
-        else if (vm.ChangingSelection) return;
-        else if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) vm.RefreshCommand.Execute(null);
+        if (vm.ChangingSelection) return;
+        if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) vm.RefreshCommand.Execute(null);
         else if (control && e.Key == Key.N) vm.ComposeCommand.Execute(null);
         else if (control && e.Key == Key.A && MessageList.IsKeyboardFocusWithin)
         {
@@ -111,11 +109,24 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
-        if (DataContext is not MainViewModel { IsSelecting: false, ChangingSelection: false } ||
-            e.Source is not Control { DataContext: MessageListItem } control ||
+        if (DataContext is not MainViewModel { ChangingSelection: false } vm ||
+            e.Source is not Control { DataContext: MessageListItem row } control ||
             control.GetSelfAndVisualAncestors().Any(v => v is Button) ||
             e.GetCurrentPoint(MessageList).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             return;
+
+        var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        var extend = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (vm.IsSelecting || extend || e.KeyModifiers.HasFlag(command))
+        {
+            vm.StartSelectionCommand.Execute(null);
+            if (extend) vm.CheckRangeCommand.Execute(row);
+            else vm.CheckRowCommand.Execute(row);
+            MessageList.Focus();
+            e.Handled = true;
+            return;
+        }
+
         _origin = e.GetPosition(MessageList);
         _press = e;
     }

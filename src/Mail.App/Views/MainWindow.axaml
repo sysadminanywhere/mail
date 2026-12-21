@@ -1,4 +1,4 @@
-<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:converters="using:Avalonia.Data.Converters" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App">
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App">
     <Window.Resources>
         <StreamGeometry x:Key="FlagGeometry">M 2,14 L 2,2 M 2,2 L 12,2 L 9,5 L 12,8 L 2,8 Z</StreamGeometry>
         <DataTemplate x:Key="SidebarItemTemplate">
@@ -502,15 +502,10 @@
         </Grid>
         <Border Grid.Row="2" Padding="16,6" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="*,Auto,Auto">
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                    <TextBlock VerticalAlignment="Center" Text="{Binding PendingMoveText}" />
-                    <Button Command="{Binding UndoMoveCommand}" Content="{loc:Loc UndoMove}" Padding="8,3"
-                            IsVisible="{Binding PendingMoveText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                    <StackPanel Orientation="Horizontal" IsVisible="{Binding HasSelectedMessage}" Spacing="2">
-                        <Button Classes="quiet" Padding="6,2" Content="&#8722;" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{loc:Loc PreviewOut}" AutomationProperties.Name="{loc:Loc PreviewOut}" />
-                        <Button Classes="quiet" Padding="6,2" Content="{Binding ReadingZoom, StringFormat='{}{0}%'}" Command="{Binding ResetZoomCommand}" ToolTip.Tip="{loc:Loc ResetZoom}" />
-                        <Button Classes="quiet" Padding="6,2" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{loc:Loc PreviewIn}" AutomationProperties.Name="{loc:Loc PreviewIn}" />
-                    </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" IsVisible="{Binding HasSelectedMessage}" Spacing="2">
+                    <Button Classes="quiet" Padding="6,2" Content="&#8722;" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{loc:Loc PreviewOut}" AutomationProperties.Name="{loc:Loc PreviewOut}" />
+                    <Button Classes="quiet" Padding="6,2" Content="{Binding ReadingZoom, StringFormat='{}{0}%'}" Command="{Binding ResetZoomCommand}" ToolTip.Tip="{loc:Loc ResetZoom}" />
+                    <Button Classes="quiet" Padding="6,2" Content="+" Command="{Binding ZoomInCommand}" ToolTip.Tip="{loc:Loc PreviewIn}" AutomationProperties.Name="{loc:Loc PreviewIn}" />
                 </StackPanel>
                 <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
                            Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
