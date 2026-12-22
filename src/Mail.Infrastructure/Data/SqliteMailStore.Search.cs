@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Mail.Core.Domain;
 using Mail.Infrastructure.Mail;
 using Microsoft.Data.Sqlite;
 
@@ -7,6 +9,7 @@ namespace Mail.Infrastructure.Data;
 
 public sealed partial class SqliteMailStore
 {
+    private const int CurrentSearchSchemaVersion = 2;
     private readonly SemaphoreSlim _indexLock = new(1, 1);
 
     private static async Task InitializeSearchAsync(SqliteConnection connection, CancellationToken token)
@@ -14,9 +17,29 @@ public sealed partial class SqliteMailStore
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
+        command.CommandText = "PRAGMA user_version;";
+        var schemaVersion = Convert.ToInt32(await command.ExecuteScalarAsync(token), CultureInfo.InvariantCulture);
         command.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = 'MessageSearchIndex';";
-        if (await command.ExecuteScalarAsync(token) is not null)
+        var indexExists = await command.ExecuteScalarAsync(token) is not null;
+        if (indexExists && schemaVersion >= CurrentSearchSchemaVersion)
             return;
+
+        if (indexExists)
+        {
+            // Rebuild an index created before recipients and attachment names were searchable.
+            command.CommandText = """
+                DROP TRIGGER IF EXISTS SearchNew;
+                DROP TRIGGER IF EXISTS SearchHeaders;
+                DROP TRIGGER IF EXISTS SearchBodyNew;
+                DROP TRIGGER IF EXISTS SearchBodyChanged;
+                DROP TRIGGER IF EXISTS SearchBodyAttachments;
+                DROP TRIGGER IF EXISTS SearchBodyRemoved;
+                DROP TRIGGER IF EXISTS SearchRemoved;
+                DROP TABLE IF EXISTS MessageSearchIndex;
+                DROP TABLE IF EXISTS SearchPending;
+                """;
+            await command.ExecuteNonQueryAsync(token);
+        }
 
         // Keep writes compatible with older clients: triggers do not call custom functions.
         command.CommandText = """
@@ -25,19 +48,20 @@ public sealed partial class SqliteMailStore
                 detail=none
             );
             CREATE TABLE SearchPending (Id INTEGER PRIMARY KEY);
-            CREATE TABLE ThreadKeys (
+            CREATE TABLE IF NOT EXISTS ThreadKeys (
                 MessageRow INTEGER NOT NULL REFERENCES Messages(Id) ON DELETE CASCADE,
                 ThreadKey TEXT NOT NULL,
                 PRIMARY KEY (MessageRow, ThreadKey)
             ) WITHOUT ROWID;
-            CREATE INDEX IX_ThreadKeys_Key ON ThreadKeys(ThreadKey, MessageRow);
+            CREATE INDEX IF NOT EXISTS IX_ThreadKeys_Key ON ThreadKeys(ThreadKey, MessageRow);
             INSERT INTO SearchPending SELECT Id FROM Messages;
             CREATE TRIGGER SearchNew AFTER INSERT ON Messages BEGIN
                 INSERT INTO SearchPending VALUES(new.Id) ON CONFLICT DO NOTHING;
             END;
-            CREATE TRIGGER SearchHeaders AFTER UPDATE OF Subject, FromName, FromAddress, Preview, MessageId, ThreadReferences ON Messages
+            CREATE TRIGGER SearchHeaders AFTER UPDATE OF Subject, FromName, FromAddress, ToAddresses, Preview, MessageId, ThreadReferences ON Messages
             WHEN old.Subject IS NOT new.Subject OR old.FromName IS NOT new.FromName
-              OR old.FromAddress IS NOT new.FromAddress OR old.Preview IS NOT new.Preview
+              OR old.FromAddress IS NOT new.FromAddress OR old.ToAddresses IS NOT new.ToAddresses
+              OR old.Preview IS NOT new.Preview
               OR old.MessageId IS NOT new.MessageId OR old.ThreadReferences IS NOT new.ThreadReferences BEGIN
                 INSERT INTO SearchPending VALUES(new.Id) ON CONFLICT DO NOTHING;
             END;
@@ -48,6 +72,10 @@ public sealed partial class SqliteMailStore
             WHEN old.Text IS NOT new.Text OR old.Html IS NOT new.Html BEGIN
                 INSERT INTO SearchPending VALUES(new.MessageId) ON CONFLICT DO NOTHING;
             END;
+            CREATE TRIGGER SearchBodyAttachments AFTER UPDATE OF AttachmentsJson ON Bodies
+            WHEN old.AttachmentsJson IS NOT new.AttachmentsJson BEGIN
+                INSERT INTO SearchPending VALUES(new.MessageId) ON CONFLICT DO NOTHING;
+            END;
             CREATE TRIGGER SearchBodyRemoved AFTER DELETE ON Bodies BEGIN
                 INSERT INTO SearchPending SELECT Id FROM Messages WHERE Id = old.MessageId ON CONFLICT DO NOTHING;
             END;
@@ -56,6 +84,8 @@ public sealed partial class SqliteMailStore
                 DELETE FROM MessageSearchIndex WHERE rowid = old.Id;
             END;
             """;
+        await command.ExecuteNonQueryAsync(token);
+        command.CommandText = $"PRAGMA user_version = {CurrentSearchSchemaVersion};";
         await command.ExecuteNonQueryAsync(token);
         transaction.Commit();
     }
@@ -69,13 +99,24 @@ public sealed partial class SqliteMailStore
             connection.CreateFunction<string?, string?, string>("thread_keys", (id, references) =>
                 JsonSerializer.Serialize((references?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [])
                     .Append(id).Where(key => !string.IsNullOrWhiteSpace(key))));
-            connection.CreateFunction<string, string, string, string, string?, string?, string>(
-                "index_text", (subject, name, address, preview, text, html) =>
+            connection.CreateFunction<string?, string, bool>("contains_text",
+                (value, query) => value is not null && value.Contains(query, StringComparison.OrdinalIgnoreCase),
+                isDeterministic: true);
+            connection.CreateFunction<string?, string, bool>("contains_address",
+                (value, query) => ContainsAddress(value, query), isDeterministic: true);
+            connection.CreateFunction<string?, string, bool>("contains_attachment_name",
+                (json, query) => ParseAttachmentNames(json).Contains(query, StringComparison.OrdinalIgnoreCase),
+                isDeterministic: true);
+            connection.CreateFunction<string?, string>("attachment_names", ParseAttachmentNames,
+                isDeterministic: true);
+            connection.CreateFunction<string, string, string, string, string, string, string?, string?, string>(
+                "index_text", (subject, name, address, recipients, preview, attachments, text, html) =>
                 {
-                    var body = !string.IsNullOrWhiteSpace(text) ? text :
-                        string.IsNullOrWhiteSpace(html) ? "" : MessageText.FromHtml(html);
-                    return string.Join('\n', subject, name, address, preview, body).Replace('\0', ' ').ToUpperInvariant();
-                });
+                    var body = string.Join('\n', text ?? string.Empty,
+                        string.IsNullOrWhiteSpace(html) ? string.Empty : MessageText.FromHtml(html));
+                    return string.Join('\n', subject, name, address, recipients, preview, attachments, body)
+                        .Replace('\0', ' ').ToUpperInvariant();
+                }, isDeterministic: true);
 
             while (true)
             {
@@ -90,7 +131,8 @@ public sealed partial class SqliteMailStore
                 command.Parameters.AddWithValue("$last", last);
                 command.CommandText = """
                     INSERT OR REPLACE INTO MessageSearchIndex(rowid, Terms)
-                    SELECT p.Id, index_text(m.Subject, m.FromName, m.FromAddress, m.Preview, b.Text, b.Html)
+                    SELECT p.Id, index_text(m.Subject, m.FromName, m.FromAddress, m.ToAddresses, m.Preview,
+                                           attachment_names(b.AttachmentsJson), b.Text, b.Html)
                     FROM SearchPending p CROSS JOIN Messages m ON m.Id = p.Id
                     LEFT JOIN Bodies b ON b.MessageId = p.Id WHERE p.Id <= $last;
                     DELETE FROM ThreadKeys WHERE MessageRow IN (SELECT Id FROM SearchPending WHERE Id <= $last);
@@ -139,6 +181,43 @@ public sealed partial class SqliteMailStore
                 SELECT Id FROM linked WHERE Id IS NOT NULL
             )
             """);
+    }
+
+    private static string ParseAttachmentNames(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return string.Empty;
+
+        try
+        {
+            var attachments = JsonSerializer.Deserialize<List<MailAttachment>>(json);
+            return attachments is null
+                ? string.Empty
+                : string.Join('\n', attachments.Select(attachment => attachment.FileName));
+        }
+        catch (JsonException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool ContainsAddress(string? addresses, string query)
+    {
+        if (string.IsNullOrWhiteSpace(addresses))
+            return false;
+
+        foreach (var raw in addresses.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (raw.Equals(query, StringComparison.OrdinalIgnoreCase))
+                return true;
+            var open = raw.LastIndexOf('<');
+            var close = raw.LastIndexOf('>');
+            if (open >= 0 && close > open &&
+                raw[(open + 1)..close].Trim().Equals(query, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     private static void AddSearchCandidates(SqliteCommand command, string text)

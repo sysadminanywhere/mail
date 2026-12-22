@@ -1,9 +1,10 @@
-using System.IO;
+﻿using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Mail.Core.Domain;
 
 namespace Mail.App.ViewModels;
 
-public sealed class AttachmentItem
+public sealed class AttachmentItem : ObservableObject
 {
     public AttachmentItem(MailAttachment attachment)
     {
@@ -19,4 +20,10 @@ public sealed class AttachmentItem
     public string SizeText => FileSizeFormatter.Format(Attachment.Size);
 
     public bool IsCached => !string.IsNullOrEmpty(Attachment.LocalPath) && File.Exists(Attachment.LocalPath);
+
+    public void Refresh()
+    {
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(IsCached));
+    }
 }

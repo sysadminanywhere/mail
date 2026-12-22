@@ -115,7 +115,8 @@ public sealed partial class SqliteMailStore : IMailStore
                 AttachmentsJson TEXT NULL,
                 AttachmentsLoaded INTEGER NOT NULL DEFAULT 0,
                 ReplyInfoJson TEXT NULL,
-                InlineImagesLoaded INTEGER NOT NULL DEFAULT 0
+                InlineImagesLoaded INTEGER NOT NULL DEFAULT 0,
+                ContentVersion INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS IX_Messages_Folder_Date ON Messages(FolderId, Date DESC);
@@ -145,6 +146,7 @@ public sealed partial class SqliteMailStore : IMailStore
         await EnsureColumnAsync(connection, "Bodies", "AttachmentsLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "ReplyInfoJson", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Bodies", "InlineImagesLoaded", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(connection, "Bodies", "ContentVersion", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await MigrateMessageDatesAsync(connection, cancellationToken);
         await InitializeSearchAsync(connection, cancellationToken);
     }
@@ -840,11 +842,15 @@ public sealed partial class SqliteMailStore : IMailStore
               AND ($flagged = 0 OR IsFlagged = 1)
               AND ($attachments = 0 OR HasAttachments = 1)
               AND ($sender IS NULL OR m.FromAddress = $sender COLLATE mail_address)
+              AND ($recipient IS NULL OR contains_address(m.ToAddresses, $recipient))
+              AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
+              AND ($isRead IS NULL OR m.IsRead = $isRead)
               /* search candidates */
-              AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress, Preview, $search)
+              AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress, ToAddresses, Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
-                       WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
+                       WHERE b.MessageId = m.Id AND (contains_body_text(b.Text, b.Html, $search)
+                           OR contains_attachment_name(b.AttachmentsJson, $search))
                    ))
             ORDER BY Date DESC, Id DESC;
             """;
@@ -897,11 +903,15 @@ public sealed partial class SqliteMailStore : IMailStore
               AND ($flagged = 0 OR m.IsFlagged = 1)
               AND ($attachments = 0 OR m.HasAttachments = 1)
               AND ($sender IS NULL OR m.FromAddress = $sender COLLATE mail_address)
+              AND ($recipient IS NULL OR contains_address(m.ToAddresses, $recipient))
+              AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
+              AND ($isRead IS NULL OR m.IsRead = $isRead)
               /* search candidates */
-              AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress, m.Preview, $search)
+              AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress, m.ToAddresses, m.Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
-                       WHERE b.MessageId = m.Id AND contains_body_text(b.Text, b.Html, $search)
+                       WHERE b.MessageId = m.Id AND (contains_body_text(b.Text, b.Html, $search)
+                           OR contains_attachment_name(b.AttachmentsJson, $search))
                    ))
             ORDER BY m.Date DESC, m.Id DESC;
             """;
@@ -967,7 +977,8 @@ public sealed partial class SqliteMailStore : IMailStore
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson, InlineImagesLoaded
+            SELECT MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson, InlineImagesLoaded,
+                   ContentVersion
             FROM Bodies WHERE MessageId = $id;
             """;
         command.Parameters.AddWithValue("$id", messageId);
@@ -1000,6 +1011,7 @@ public sealed partial class SqliteMailStore : IMailStore
             AttachmentsLoaded = !reader.IsDBNull(4) && reader.GetInt32(4) != 0,
             ReplyInfo = ReadReplyInfo(reader),
             InlineImagesLoaded = reader.GetInt32(6) != 0,
+            ContentVersion = reader.GetInt32(7),
         };
     }
 
@@ -1020,15 +1032,17 @@ public sealed partial class SqliteMailStore : IMailStore
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO Bodies (MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson, InlineImagesLoaded)
-            VALUES ($id, $html, $text, $attachments, $loaded, $replyInfo, $inlineImagesLoaded)
+            INSERT INTO Bodies (MessageId, Html, Text, AttachmentsJson, AttachmentsLoaded, ReplyInfoJson,
+                                InlineImagesLoaded, ContentVersion)
+            VALUES ($id, $html, $text, $attachments, $loaded, $replyInfo, $inlineImagesLoaded, $contentVersion)
             ON CONFLICT(MessageId) DO UPDATE SET
                 Html = excluded.Html,
                 Text = excluded.Text,
                 AttachmentsJson = excluded.AttachmentsJson,
                 AttachmentsLoaded = excluded.AttachmentsLoaded,
                 ReplyInfoJson = excluded.ReplyInfoJson,
-                InlineImagesLoaded = excluded.InlineImagesLoaded;
+                InlineImagesLoaded = excluded.InlineImagesLoaded,
+                ContentVersion = excluded.ContentVersion;
             """;
         command.Parameters.AddWithValue("$id", body.MessageId);
         command.Parameters.AddWithValue("$html", (object?)body.Html ?? DBNull.Value);
@@ -1040,12 +1054,15 @@ public sealed partial class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$replyInfo",
             body.ReplyInfo is null ? DBNull.Value : JsonSerializer.Serialize(body.ReplyInfo));
         command.Parameters.AddWithValue("$inlineImagesLoaded", body.InlineImagesLoaded ? 1 : 0);
+        command.Parameters.AddWithValue("$contentVersion", body.ContentVersion);
         await command.ExecuteNonQueryAsync(cancellationToken);
 
-        if (body.AttachmentsLoaded && body.Attachments.Any(attachment => !attachment.IsInline))
+        if (body.AttachmentsLoaded)
         {
+            var hasFileAttachments = body.Attachments.Any(attachment => !attachment.IsInline);
             await using var update = connection.CreateCommand();
-            update.CommandText = "UPDATE Messages SET HasAttachments = 1 WHERE Id = $id;";
+            update.CommandText = "UPDATE Messages SET HasAttachments = $has WHERE Id = $id;";
+            update.Parameters.AddWithValue("$has", hasFileAttachments ? 1 : 0);
             update.Parameters.AddWithValue("$id", body.MessageId);
             await update.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -1246,30 +1263,45 @@ public sealed partial class SqliteMailStore : IMailStore
     private static void AddMessageQueryParameters(
         SqliteConnection connection, SqliteCommand command, string? search, MessageFilter filter)
     {
-        connection.CreateFunction<string, string, string, string, string, bool>("contains_header",
-            (subject, name, address, preview, query) =>
+        connection.CreateFunction<string, string, string, string, string, string, bool>("contains_header",
+            (subject, name, address, recipients, preview, query) =>
                 subject.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 address.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                recipients.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 preview.Contains(query, StringComparison.OrdinalIgnoreCase),
+            isDeterministic: true);
+        connection.CreateFunction<string?, string, bool>("contains_text",
+            (value, query) => value is not null && value.Contains(query, StringComparison.OrdinalIgnoreCase),
+            isDeterministic: true);
+        connection.CreateFunction<string?, string, bool>("contains_address",
+            (value, query) => ContainsAddress(value, query), isDeterministic: true);
+        connection.CreateFunction<string?, string, bool>("contains_attachment_name",
+            (json, query) => ParseAttachmentNames(json).Contains(query, StringComparison.OrdinalIgnoreCase),
             isDeterministic: true);
         connection.CreateFunction<string?, string?, string, bool>(
             "contains_body_text", ContainsBodyText, isDeterministic: true);
         connection.CreateCollation("mail_address", StringComparer.OrdinalIgnoreCase.Compare);
         var query = MessageSearch.Parse(search);
         command.Parameters.AddWithValue("$sender", (object?)query.Sender ?? DBNull.Value);
+        command.Parameters.AddWithValue("$recipient", (object?)query.Recipient ?? DBNull.Value);
+        command.Parameters.AddWithValue("$subjectQuery", (object?)query.Subject ?? DBNull.Value);
+        command.Parameters.AddWithValue("$isRead",
+            query.IsRead.HasValue ? query.IsRead.Value ? 1 : 0 : DBNull.Value);
         AddSearchCandidates(command, query.Text);
         command.Parameters.AddWithValue("$search", query.Text.Length == 0 ? DBNull.Value : query.Text);
         command.Parameters.AddWithValue("$unread", filter == MessageFilter.Unread);
         command.Parameters.AddWithValue("$flagged", filter == MessageFilter.Flagged);
-        command.Parameters.AddWithValue("$attachments", filter == MessageFilter.HasAttachments);
+        command.Parameters.AddWithValue("$attachments",
+            filter == MessageFilter.HasAttachments || query.HasAttachment);
     }
 
     private static bool ContainsBodyText(string? text, string? html, string search)
     {
-        if (!string.IsNullOrWhiteSpace(text))
+        if (!string.IsNullOrEmpty(text) &&
+            text.Contains(search, StringComparison.OrdinalIgnoreCase))
         {
-            return text.Contains(search, StringComparison.OrdinalIgnoreCase);
+            return true;
         }
 
         if (string.IsNullOrWhiteSpace(html))

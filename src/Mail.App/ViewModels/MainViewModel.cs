@@ -521,8 +521,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var path = Path.Combine(directory, Path.GetFileName(attachment.FileName));
         await WriteAttachmentAsync(message, attachment, path, overwrite: false);
         attachment.LocalPath = path;
+        attachment.Size = new FileInfo(path).Length;
+        foreach (var attachmentItem in Attachments.Where(candidate => ReferenceEquals(candidate.Attachment, attachment)))
+        {
+            attachmentItem.Refresh();
+        }
+        await PersistAttachmentAsync(message, attachment);
         StatusText = LocalizationService.Instance["AttachmentDownloaded"];
         return path;
+    }
+
+    private async Task PersistAttachmentAsync(MessageListItem message, MailAttachment attachment)
+    {
+        try
+        {
+            var body = _readingBody is { } reading && reading.MessageId == message.Message.Id
+                ? reading
+                : await _store.GetBodyAsync(message.Message.Id);
+            if (body is null)
+            {
+                return;
+            }
+
+            var stored = body.Attachments.FirstOrDefault(candidate => ReferenceEquals(candidate, attachment))
+                ?? body.Attachments.FirstOrDefault(candidate =>
+                    string.Equals(candidate.PartSpecifier, attachment.PartSpecifier, StringComparison.Ordinal) &&
+                    string.Equals(candidate.FileName, attachment.FileName, StringComparison.Ordinal) &&
+                    string.Equals(candidate.ContentType, attachment.ContentType, StringComparison.OrdinalIgnoreCase));
+            if (stored is null)
+            {
+                return;
+            }
+
+            stored.LocalPath = attachment.LocalPath;
+            stored.Size = attachment.Size;
+            await _store.SaveBodyAsync(body);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not cache attachment metadata for message {MessageId}", message.Message.Id);
+        }
     }
 
     private Task WriteAttachmentAsync(
@@ -1459,21 +1497,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var body = await _store.GetBodyAsync(item.Message.Id);
         var needsInlineImages = body is { InlineImagesLoaded: false, Html: { } html } &&
                                 html.Contains("cid:", StringComparison.OrdinalIgnoreCase);
-        var needsAttachmentRefresh = body is not null && item.Message.HasAttachments &&
-                                     (!body.AttachmentsLoaded ||
-                                      !body.Attachments.Any(attachment => !attachment.IsInline));
-        var isEmptyCachedBody = body is { AttachmentsLoaded: true, Attachments.Count: 0 } &&
-                                string.IsNullOrWhiteSpace(body.Html) && string.IsNullOrWhiteSpace(body.Text);
-        if (body is null || needsAttachmentRefresh || isEmptyCachedBody || needsInlineImages)
+        var needsAttachmentRefresh = body is not null && item.Message.HasAttachments && !body.AttachmentsLoaded;
+        var needsContentRefresh = body is null || body.ContentVersion < MessageBody.CurrentContentVersion;
+        if (needsContentRefresh || needsAttachmentRefresh || needsInlineImages)
         {
             try
             {
                 var refreshed = await _mailService.FetchBodyAsync(item.Account, item.Folder, item.Message);
                 await _store.SaveBodyAsync(refreshed);
+                if (refreshed.AttachmentsLoaded)
+                {
+                    item.Message.HasAttachments = refreshed.Attachments.Any(attachment => !attachment.IsInline);
+                }
                 ScheduleIndexUpdate();
                 return refreshed;
             }
-            catch (Exception ex) when (body is not null && (needsInlineImages || isEmptyCachedBody))
+            catch (Exception ex) when (body is not null)
             {
                 _logger.LogDebug(ex, "Could not refresh cached content for message {MessageId}", item.Message.Id);
             }

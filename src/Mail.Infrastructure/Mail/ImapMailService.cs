@@ -534,37 +534,62 @@ public sealed class ImapMailService : IMailService
                 : SanitizeFileName(part.FileName);
 
             var contentId = part.ContentId;
+            var declaredSize = part.ContentDisposition?.Size;
+            if (declaredSize is <= 0)
+            {
+                declaredSize = null;
+            }
             var attachment = new MailAttachment
             {
                 FileName = fileName,
                 ContentType = part.ContentType.MimeType,
-                Size = part.ContentDisposition?.Size ?? 0,
+                Size = declaredSize ?? 0,
                 IsInline = IsInlineImage(part) && !IsExplicitAttachment(part),
                 ContentId = contentId?.Trim('<', '>'),
                 PartSpecifier = partSpecifiers.GetValueOrDefault(part),
             };
 
-            if (part.Content?.Stream is { CanSeek: true, Length: <= MaxCachedAttachmentSize } &&
-                attachment.Size <= MaxCachedAttachmentSize)
+            if (part.Content is not null && (declaredSize is null || declaredSize <= MaxCachedAttachmentSize))
             {
+                string? directory = null;
+                string? path = null;
                 try
                 {
-                    var directory = Path.Combine(
+                    directory = Path.Combine(
                         AppPaths.AttachmentsDirectory,
                         messageId.ToString(CultureInfo.InvariantCulture));
                     Directory.CreateDirectory(directory);
 
-                    var path = Path.Combine(directory, MakeUniqueFileName(directory, fileName));
+                    path = Path.Combine(directory, MakeUniqueFileName(directory, fileName));
                     await using (var stream = File.Create(path))
                     {
                         await part.Content.DecodeToAsync(stream, cancellationToken);
                     }
 
-                    attachment.LocalPath = path;
-                    attachment.Size = new FileInfo(path).Length;
+                    // Content-Disposition often omits the size. Decode once to learn the real
+                    // size and keep the cached copy only when it fits the cache limit.
+                    var actualSize = new FileInfo(path).Length;
+                    attachment.Size = actualSize;
+                    if (actualSize <= MaxCachedAttachmentSize)
+                    {
+                        attachment.LocalPath = path;
+                    }
+                    else
+                    {
+                        File.Delete(path);
+                        DeleteDirectoryIfEmpty(directory);
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    if (path is not null)
+                    {
+                        try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    }
+                    if (directory is not null)
+                    {
+                        DeleteDirectoryIfEmpty(directory);
+                    }
                     _logger.LogWarning(ex, "Could not cache attachment {File} for message {MessageId}", fileName, messageId);
                 }
             }
@@ -573,6 +598,19 @@ public sealed class ImapMailService : IMailService
         }
 
         return attachments;
+    }
+
+    private static void DeleteDirectoryIfEmpty(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
+        }
+        catch (IOException) { /* Another attachment or cleanup may use the directory. */ }
+        catch (UnauthorizedAccessException) { /* Skip inaccessible cache entries. */ }
     }
 
     private static string SanitizeFileName(string name)

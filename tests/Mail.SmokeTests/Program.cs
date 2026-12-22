@@ -59,6 +59,7 @@ internal static class Program
         store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, Text = "Reading this message" }).GetAwaiter().GetResult();
         CheckAttachmentPreview(fixtureDirectory);
         CheckBodySearch(store, account, folder).GetAwaiter().GetResult();
+        CheckExtendedSearchAsync(store, account, folder).GetAwaiter().GetResult();
         CheckConversations(store, account, folder).GetAwaiter().GetResult();
         CheckMicrosoftOAuthAsync(store, account).GetAwaiter().GetResult();
         var sync = DispatchProxy.Create<IMailService, PartialSync>();
@@ -175,6 +176,8 @@ internal static class Program
         CheckImapIdleAsync("* 1 FETCH (UID 1 FLAGS (\\Deleted))", requiresReconciliation: true).GetAwaiter().GetResult();
         CheckImapIdleAsync("* 1 EXPUNGE", requiresReconciliation: true).GetAwaiter().GetResult();
         CheckMimeAttachmentsAsync(store, account).GetAwaiter().GetResult();
+        CheckBodyContentRefreshAsync(store, account).GetAwaiter().GetResult();
+        CheckAttachmentCachePersistAsync(store, account).GetAwaiter().GetResult();
         CheckMailScheduleAsync().GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
@@ -439,6 +442,72 @@ internal static class Program
 
         Check((await store.GetUnifiedInboxAsync("placement")).Count == 0);
         Console.WriteLine("Case-insensitive search includes cached plain text and visible text in HTML-only messages.");
+    }
+
+    private static async Task CheckExtendedSearchAsync(SqliteMailStore store, MailAccount account, MailFolder inbox)
+    {
+        var first = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 501, Subject = "Quarterly planning",
+            ToAddresses = "alice@example.test, Bob <bob@example.test>", FromAddress = "sender@example.test",
+            IsRead = false, HasAttachments = true,
+        };
+        first.Id = await store.UpsertMessageAsync(first);
+        var second = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 502, Subject = "Other notice",
+            ToAddresses = "carol@example.test", IsRead = true,
+        };
+        second.Id = await store.UpsertMessageAsync(second);
+        try
+        {
+            await store.SaveBodyAsync(new MessageBody
+            {
+                MessageId = first.Id,
+                Text = "plain fallback",
+                Html = "<p>Visible <b>HTML-only</b> phrase</p>",
+                Attachments = [new MailAttachment { FileName = "invoice-2026.pdf", ContentType = "application/pdf", Size = 123 }],
+                AttachmentsLoaded = true,
+            });
+            await store.SaveBodyAsync(new MessageBody { MessageId = second.Id, Text = "unrelated body" });
+            await store.UpdateSearchIndexAsync();
+
+            async Task<long[]> Search(string query) =>
+                (await store.GetMessagesAsync(inbox.Id, query)).Select(message => message.Id).ToArray();
+
+            Check((await Search("alice@example.test")).Contains(first.Id));
+            Check((await Search("to:alice@example.test")).SequenceEqual([first.Id]));
+            Check((await Search("to:bob@example.test")).SequenceEqual([first.Id]));
+            Check((await Search("subject:quarterly")).SequenceEqual([first.Id]));
+            Check((await Search("subject:\"other notice\"")).SequenceEqual([second.Id]));
+            Check((await Search("has:attachment")).SequenceEqual([first.Id]));
+            var unread = await Search("is:unread");
+            Check(unread.Contains(first.Id) && !unread.Contains(second.Id));
+            var read = await Search("is:read");
+            Check(read.Contains(second.Id) && !read.Contains(first.Id));
+            Check((await Search("invoice-2026")).SequenceEqual([first.Id]));
+            Check((await Search("invoice-2026.pdf")).SequenceEqual([first.Id]));
+            Check((await Search("Visible HTML-only phrase")).SequenceEqual([first.Id]));
+            Check((await store.GetUnifiedInboxAsync("invoice-2026.pdf")).Any(row => row.Message.Id == first.Id));
+
+            Check(MessageSearch.Parse("from: notes").Text == "from: notes");
+            var parsed = MessageSearch.Parse(
+                "from:sender@example.test to:bob@example.test subject:\"quarterly planning\" has:attachment is:unread report");
+            Check(parsed is
+            {
+                Sender: "sender@example.test", Recipient: "bob@example.test", Subject: "quarterly planning",
+                HasAttachment: true, IsRead: false, Text: "report",
+            });
+            Check(MessageSearch.Parse("to:not-an-address stays text").Text == "to:not-an-address stays text");
+        }
+        finally
+        {
+            await store.DeleteMessageAsync(first.Id);
+            await store.DeleteMessageAsync(second.Id);
+            await store.UpdateSearchIndexAsync();
+        }
+
+        Console.WriteLine("Search covers recipients, attachment names, HTML text and query operators.");
     }
 
     private static async Task CheckInstallerData(string operation, string directory)
@@ -1310,7 +1379,27 @@ internal static class Program
             service, [99001L, message, CancellationToken.None])!;
         Check(attachments.Count == 1 && attachments[0] is
             { FileName: "scan.pdf", ContentType: "application/pdf", IsInline: false, PartSpecifier: "2" });
+        Check(attachments[0].Size == pdfBytes.Length);
         Check(attachments[0].LocalPath is { } path && File.ReadAllBytes(path).SequenceEqual(pdfBytes));
+
+        var largeBytes = new byte[26 * 1024 * 1024];
+        var largeMessage = new MimeMessage
+        {
+            Body = new Multipart("mixed")
+            {
+                new TextPart("plain") { Text = "Large attachment" },
+                new MimePart("application", "octet-stream")
+                {
+                    Content = new MimeContent(new MemoryStream(largeBytes)),
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Attachment) { FileName = "huge.bin" },
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                },
+            },
+        };
+        var largeAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99002L, largeMessage, CancellationToken.None])!;
+        Check(largeAttachments.Count == 1 && largeAttachments[0] is
+            { FileName: "huge.bin", Size: 26 * 1024 * 1024, LocalPath: null });
 
         var summary = new MessageSummary
         {
@@ -1328,7 +1417,81 @@ internal static class Program
         });
         Check((await store.GetMessageAsync(summary.Id))?.HasAttachments == true);
         await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
-        Console.WriteLine("Inline MIME attachments and Apple Mail text parts are preserved.");
+        Console.WriteLine("Inline MIME attachments, actual sizes, size limits and Apple Mail text parts are preserved.");
+    }
+
+    private static async Task CheckBodyContentRefreshAsync(SqliteMailStore store, MailAccount account)
+    {
+        var folder = new MailFolder { AccountId = account.Id, FullName = "Body refresh fixture", Role = FolderRole.Other };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var summary = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 9201, Subject = "Empty body fixture", IsRead = true,
+        };
+        summary.Id = await store.UpsertMessageAsync(summary);
+        await store.SaveBodyAsync(new MessageBody { MessageId = summary.Id, AttachmentsLoaded = true });
+        Check((await store.GetBodyAsync(summary.Id)) is { ContentVersion: MessageBody.CurrentContentVersion });
+
+        var sync = DispatchProxy.Create<IMailService, BodyProbe>();
+        var probe = (BodyProbe)(object)sync;
+        using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
+        var getBody = typeof(MainViewModel).GetMethod("GetMessageBodyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var item = new MessageListItem(summary, account, folder, false);
+        var cached = await (Task<MessageBody>)getBody.Invoke(vm, [item])!;
+        Check(probe.FetchCount == 0 && cached.MessageId == summary.Id && cached.ContentVersion == MessageBody.CurrentContentVersion);
+
+        await using (var connection = new SqliteConnection($"Data Source={AppPaths.DatabasePath}"))
+        {
+            await connection.OpenAsync();
+            await using var legacy = connection.CreateCommand();
+            legacy.CommandText = "UPDATE Bodies SET ContentVersion = 0 WHERE MessageId = $id;";
+            legacy.Parameters.AddWithValue("$id", summary.Id);
+            await legacy.ExecuteNonQueryAsync();
+        }
+
+        var refreshed = await (Task<MessageBody>)getBody.Invoke(vm, [item])!;
+        Check(probe.FetchCount == 1 && refreshed.Text == "Refreshed body" &&
+              (await store.GetBodyAsync(summary.Id)) is
+              { Text: "Refreshed body", ContentVersion: MessageBody.CurrentContentVersion });
+        await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+        Console.WriteLine("Legacy cached bodies refresh once while legitimately empty bodies stay cached.");
+    }
+
+    private static async Task CheckAttachmentCachePersistAsync(SqliteMailStore store, MailAccount account)
+    {
+        var folder = new MailFolder { AccountId = account.Id, FullName = "Attachment cache fixture", Role = FolderRole.Other };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var summary = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 9301,
+            Subject = "Lazy attachment fixture", IsRead = true, HasAttachments = true,
+        };
+        summary.Id = await store.UpsertMessageAsync(summary);
+        var attachment = new MailAttachment
+        {
+            FileName = "lazy.txt", ContentType = "text/plain", Size = 0, PartSpecifier = "2",
+        };
+        await store.SaveBodyAsync(new MessageBody
+        {
+            MessageId = summary.Id, Text = "Body", Attachments = [attachment], AttachmentsLoaded = true,
+            InlineImagesLoaded = true,
+        });
+
+        var sync = DispatchProxy.Create<IMailService, BodyProbe>();
+        var probe = (BodyProbe)(object)sync;
+        using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
+        var ensure = typeof(MainViewModel).GetMethod("EnsureAttachmentCachedAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var item = new MessageListItem(summary, account, folder, false);
+        var path = await (Task<string>)ensure.Invoke(vm, [item, attachment])!;
+        Check(probe.Downloads == 1 && File.Exists(path) && await File.ReadAllTextAsync(path) == "attachment bytes");
+        var stored = (await store.GetBodyAsync(summary.Id))!.Attachments.Single();
+        Check(stored.LocalPath == path && stored.Size == "attachment bytes".Length && attachment.LocalPath == path);
+
+        var again = await (Task<string>)ensure.Invoke(vm, [item, attachment])!;
+        Check(probe.Downloads == 1 && again == path);
+        await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+        Console.WriteLine("Lazy attachment downloads persist their cached path and size without refetching.");
     }
 
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)
@@ -1409,6 +1572,30 @@ internal sealed class Credentials : ICredentialStore
         throw new NotSupportedException();
     public Task DeletePasswordAsync(Guid accountId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
+}
+
+public class BodyProbe : DispatchProxy
+{
+    public int FetchCount { get; private set; }
+    public int Downloads { get; private set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name == nameof(IMailService.DownloadAttachmentAsync))
+        {
+            Downloads++;
+            var destination = (Stream)args![4]!;
+            var bytes = "attachment bytes"u8.ToArray();
+            destination.Write(bytes);
+            return Task.CompletedTask;
+        }
+
+        if (method?.Name != nameof(IMailService.FetchBodyAsync))
+            throw new NotSupportedException(method?.Name);
+        FetchCount++;
+        var message = (MessageSummary)args![2]!;
+        return Task.FromResult(new MessageBody { MessageId = message.Id, Text = "Refreshed body" });
+    }
 }
 
 public class MissingSentCopy : DispatchProxy

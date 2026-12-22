@@ -2,7 +2,15 @@ namespace Mail.Core.Domain;
 
 public sealed class MessageBody
 {
+    /// <summary>
+    /// Version of the extracted body/attachment metadata stored by the current parser.
+    /// Older cached rows have version 0 and are refreshed once when opened.
+    /// </summary>
+    public const int CurrentContentVersion = 1;
+
     public long MessageId { get; set; }
+
+    public int ContentVersion { get; set; } = CurrentContentVersion;
 
     public string? Html { get; set; }
 
