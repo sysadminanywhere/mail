@@ -16,6 +16,7 @@ using Mail.Infrastructure.Mail;
 using Mail.Infrastructure.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Data.Sqlite;
+using MimeKit;
 
 internal static class Program
 {
@@ -173,6 +174,7 @@ internal static class Program
         CheckImapIdleAsync("* 2 EXISTS", requiresReconciliation: false).GetAwaiter().GetResult();
         CheckImapIdleAsync("* 1 FETCH (UID 1 FLAGS (\\Deleted))", requiresReconciliation: true).GetAwaiter().GetResult();
         CheckImapIdleAsync("* 1 EXPUNGE", requiresReconciliation: true).GetAwaiter().GetResult();
+        CheckMimeAttachmentsAsync(store, account).GetAwaiter().GetResult();
         CheckMailScheduleAsync().GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
@@ -1260,6 +1262,73 @@ internal static class Program
 
         await store.DeleteAccountAsync(account.Id);
         Console.WriteLine("Microsoft OAuth account settings round-trip and XOAUTH2 is restricted to Microsoft mail servers.");
+    }
+
+    private static async Task CheckMimeAttachmentsAsync(SqliteMailStore store, MailAccount account)
+    {
+        var folder = new MailFolder { AccountId = account.Id, FullName = "MIME fixture", Role = FolderRole.Other };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var pdfBytes = "%PDF-1.4 fixture"u8.ToArray();
+        var message = new MimeMessage
+        {
+            Body = new Multipart("mixed")
+            {
+                new TextPart("plain") { Text = "\r\n\r\n" },
+                new MimePart("application", "pdf")
+                {
+                    Content = new MimeContent(new MemoryStream(pdfBytes)),
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Inline) { FileName = "scan.pdf" },
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                },
+                new TextPart("plain") { Text = "\r\nОтправлено с iPhone" },
+            },
+        };
+
+        var getTextBody = typeof(ImapMailService).GetMethod("GetTextBody",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var text = (string?)getTextBody.Invoke(null, [message]);
+        Check(text is not null && text.Contains("Отправлено с iPhone"));
+
+        var hasAttachmentPart = typeof(ImapMailService).GetMethod("HasAttachmentPart",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var inlinePdf = new MailKit.BodyPartBasic(new ContentType("application", "pdf"), "2")
+        {
+            ContentDisposition = new ContentDisposition(ContentDisposition.Inline) { FileName = "scan.pdf" },
+        };
+        Check((bool)hasAttachmentPart.Invoke(null, [inlinePdf])!);
+        var inlineImage = new MailKit.BodyPartBasic(new ContentType("image", "png"), "2")
+        {
+            ContentId = "image-1",
+            ContentDisposition = new ContentDisposition(ContentDisposition.Inline) { FileName = "image001.png" },
+        };
+        Check(!(bool)hasAttachmentPart.Invoke(null, [inlineImage])!);
+
+        var service = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
+        var saveAttachments = typeof(ImapMailService).GetMethod("SaveAttachmentsAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var attachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99001L, message, CancellationToken.None])!;
+        Check(attachments.Count == 1 && attachments[0] is
+            { FileName: "scan.pdf", ContentType: "application/pdf", IsInline: false, PartSpecifier: "2" });
+        Check(attachments[0].LocalPath is { } path && File.ReadAllBytes(path).SequenceEqual(pdfBytes));
+
+        var summary = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 9001,
+            Subject = "Inline PDF fixture", IsRead = true, HasAttachments = false,
+        };
+        summary.Id = await store.UpsertMessageAsync(summary);
+        await store.SaveBodyAsync(new MessageBody
+        {
+            MessageId = summary.Id,
+            Text = text,
+            Attachments = attachments,
+            AttachmentsLoaded = true,
+            InlineImagesLoaded = true,
+        });
+        Check((await store.GetMessageAsync(summary.Id))?.HasAttachments == true);
+        await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+        Console.WriteLine("Inline MIME attachments and Apple Mail text parts are preserved.");
     }
 
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)

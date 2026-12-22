@@ -341,7 +341,7 @@ public sealed class ImapMailService : IMailService
             {
                 MessageId = message.Id,
                 Html = mime.HtmlBody,
-                Text = mime.TextBody,
+                Text = GetTextBody(mime),
                 ReplyInfo = BuildReplyInfo(account, message, mime.Headers),
                 Attachments = await SaveAttachmentsAsync(message.Id, mime, cancellationToken),
                 AttachmentsLoaded = true,
@@ -460,6 +460,53 @@ public sealed class ImapMailService : IMailService
             headers[id] is { } value ? MimeUtils.EnumerateReferences(value) : [];
     }
 
+    private static string? GetTextBody(MimeMessage mime)
+    {
+        var primary = mime.TextBody;
+        if (!string.IsNullOrWhiteSpace(primary))
+        {
+            return primary;
+        }
+
+        // Apple Mail can put an empty text/plain part before an attachment and keep
+        // the visible signature in another text/plain part of the same message.
+        var parts = mime.BodyParts.OfType<TextPart>()
+            .Where(part => part.IsPlain && !part.IsAttachment &&
+                           string.IsNullOrWhiteSpace(part.FileName))
+            .Select(part => part.Text)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .ToArray();
+        return parts.Length > 0 ? string.Join("\n", parts) : primary;
+    }
+
+    private static bool IsInlineImage(MimePart part) =>
+        !string.IsNullOrEmpty(part.ContentId) &&
+        part.ContentType.MediaType.Equals("image", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsExplicitAttachment(MimePart part) =>
+        string.Equals(part.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAttachmentPart(MimePart part)
+    {
+        if (IsExplicitAttachment(part))
+        {
+            return true;
+        }
+
+        if (IsInlineImage(part))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(part.FileName))
+        {
+            return true;
+        }
+
+        return string.Equals(part.ContentDisposition?.Disposition, "inline", StringComparison.OrdinalIgnoreCase) &&
+               part.ContentType.MediaType is not ("text" or "image" or "multipart");
+    }
+
     private async Task<List<MailAttachment>> SaveAttachmentsAsync(
         long messageId,
         MimeMessage mime,
@@ -476,10 +523,8 @@ public sealed class ImapMailService : IMailService
             }
         }
 
-        var inlineImages = partSpecifiers.Keys.OfType<MimePart>()
-            .Where(part => !string.IsNullOrEmpty(part.ContentId) &&
-                           part.ContentType.MediaType.Equals("image", StringComparison.OrdinalIgnoreCase));
-        var parts = mime.Attachments.OfType<MimePart>().Concat(inlineImages).Distinct();
+        var parts = partSpecifiers.Keys.OfType<MimePart>()
+            .Where(part => IsInlineImage(part) || IsAttachmentPart(part));
         foreach (var part in parts)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -494,11 +539,7 @@ public sealed class ImapMailService : IMailService
                 FileName = fileName,
                 ContentType = part.ContentType.MimeType,
                 Size = part.ContentDisposition?.Size ?? 0,
-                IsInline = string.Equals(
-                               part.ContentDisposition?.Disposition,
-                               "inline",
-                               StringComparison.OrdinalIgnoreCase)
-                           || !string.IsNullOrEmpty(contentId),
+                IsInline = IsInlineImage(part) && !IsExplicitAttachment(part),
                 ContentId = contentId?.Trim('<', '>'),
                 PartSpecifier = partSpecifiers.GetValueOrDefault(part),
             };
@@ -1045,9 +1086,37 @@ public sealed class ImapMailService : IMailService
             Preview = preview,
             IsRead = summary.Flags?.HasFlag(MessageFlags.Seen) == true,
             IsFlagged = summary.Flags?.HasFlag(MessageFlags.Flagged) == true,
-            HasAttachments = summary.Attachments?.Any() == true,
+            HasAttachments = HasAttachments(summary),
             Size = summary.Size ?? 0,
         };
+    }
+
+    private static bool HasAttachments(IMessageSummary summary) =>
+        summary.Attachments?.Any() == true || HasAttachmentPart(summary.Body);
+
+    private static bool HasAttachmentPart(BodyPart? part) => part switch
+    {
+        BodyPartMultipart multipart => multipart.BodyParts.Any(HasAttachmentPart),
+        BodyPartMessage message => IsAttachmentPart(message) || HasAttachmentPart(message.Body),
+        BodyPartBasic basic => IsAttachmentPart(basic),
+        _ => false,
+    };
+
+    private static bool IsAttachmentPart(BodyPartBasic part)
+    {
+        if (string.Equals(part.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var fileName = string.IsNullOrWhiteSpace(part.FileName) ? part.ContentType?.Name : part.FileName;
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return false;
+        }
+
+        return !(!string.IsNullOrWhiteSpace(part.ContentId) &&
+                 string.Equals(part.ContentType?.MediaType, "image", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string GetThreadReferences(HeaderList headers)

@@ -1459,7 +1459,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var body = await _store.GetBodyAsync(item.Message.Id);
         var needsInlineImages = body is { InlineImagesLoaded: false, Html: { } html } &&
                                 html.Contains("cid:", StringComparison.OrdinalIgnoreCase);
-        if (body is null || item.Message.HasAttachments && !body.AttachmentsLoaded || needsInlineImages)
+        var needsAttachmentRefresh = body is not null && item.Message.HasAttachments &&
+                                     (!body.AttachmentsLoaded ||
+                                      !body.Attachments.Any(attachment => !attachment.IsInline));
+        var isEmptyCachedBody = body is { AttachmentsLoaded: true, Attachments.Count: 0 } &&
+                                string.IsNullOrWhiteSpace(body.Html) && string.IsNullOrWhiteSpace(body.Text);
+        if (body is null || needsAttachmentRefresh || isEmptyCachedBody || needsInlineImages)
         {
             try
             {
@@ -1468,9 +1473,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ScheduleIndexUpdate();
                 return refreshed;
             }
-            catch (Exception ex) when (body is not null && needsInlineImages)
+            catch (Exception ex) when (body is not null && (needsInlineImages || isEmptyCachedBody))
             {
-                _logger.LogDebug(ex, "Could not refresh inline images for message {MessageId}", item.Message.Id);
+                _logger.LogDebug(ex, "Could not refresh cached content for message {MessageId}", item.Message.Id);
             }
         }
 

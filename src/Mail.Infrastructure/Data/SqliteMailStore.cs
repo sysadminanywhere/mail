@@ -1041,6 +1041,14 @@ public sealed partial class SqliteMailStore : IMailStore
             body.ReplyInfo is null ? DBNull.Value : JsonSerializer.Serialize(body.ReplyInfo));
         command.Parameters.AddWithValue("$inlineImagesLoaded", body.InlineImagesLoaded ? 1 : 0);
         await command.ExecuteNonQueryAsync(cancellationToken);
+
+        if (body.AttachmentsLoaded && body.Attachments.Any(attachment => !attachment.IsInline))
+        {
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE Messages SET HasAttachments = 1 WHERE Id = $id;";
+            update.Parameters.AddWithValue("$id", body.MessageId);
+            await update.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 
     public Task<int> RemoveMovedMessagesAsync(MailFolder source, IReadOnlyList<long> messageIds,
