@@ -23,6 +23,8 @@ public sealed class MessageSummary
 
     public string ToAddresses { get; set; } = string.Empty;
 
+    public string CcAddresses { get; set; } = string.Empty;
+
     public DateTimeOffset Date { get; set; } = DateTimeOffset.UtcNow;
 
     public string Preview { get; set; } = string.Empty;

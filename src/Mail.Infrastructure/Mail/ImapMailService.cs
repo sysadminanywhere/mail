@@ -1102,9 +1102,8 @@ public sealed class ImapMailService : IMailService
     {
         var envelope = summary.Envelope;
         var from = envelope?.From?.Mailboxes.FirstOrDefault();
-        var to = envelope?.To is { } toList
-            ? string.Join(", ", toList.Mailboxes.Select(m => m.Address))
-            : string.Empty;
+        var to = FormatAddresses(envelope?.To);
+        var cc = FormatAddresses(envelope?.Cc);
 
         var preview = summary.PreviewText ?? string.Empty;
         preview = Regex.Replace(preview, @"\s+", " ").Trim();
@@ -1120,6 +1119,7 @@ public sealed class ImapMailService : IMailService
             FromName = from?.Name ?? string.Empty,
             FromAddress = from?.Address ?? string.Empty,
             ToAddresses = to,
+            CcAddresses = cc,
             Date = envelope?.Date ?? summary.InternalDate ?? DateTimeOffset.UtcNow,
             Preview = preview,
             IsRead = summary.Flags?.HasFlag(MessageFlags.Seen) == true,
@@ -1128,6 +1128,12 @@ public sealed class ImapMailService : IMailService
             Size = summary.Size ?? 0,
         };
     }
+
+    private static string FormatAddresses(InternetAddressList? addresses) =>
+        addresses is null
+            ? string.Empty
+            : string.Join(", ", addresses.Mailboxes.Select(mailbox =>
+                new RecipientContact(mailbox.Name ?? string.Empty, mailbox.Address).Display));
 
     private static bool HasAttachments(IMessageSummary summary) =>
         summary.Attachments?.Any() == true || HasAttachmentPart(summary.Body);

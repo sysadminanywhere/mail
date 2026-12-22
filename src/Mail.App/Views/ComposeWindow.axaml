@@ -10,6 +10,11 @@
         Title="{loc:Loc ComposeTitle}"
         Width="700" Height="560" MinWidth="500" MinHeight="385"
         WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico">
+    <Window.Resources>
+        <DataTemplate x:Key="RecipientSuggestionTemplate">
+            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+    </Window.Resources>
     <Window.KeyBindings>
         <input:KeyBinding Gesture="Ctrl+Enter" Command="{Binding SendCommand}" />
         <input:KeyBinding Gesture="Ctrl+S" Command="{Binding SaveDraftCommand}" />
@@ -49,19 +54,28 @@
                                   DisplayMemberBinding="{Binding EmailAddress}" />
                         <TextBlock Grid.Row="1" Classes="fieldLabel" Text="{loc:Loc To}" />
                         <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-                            <TextBox x:Name="ToInput" AutomationProperties.Name="{loc:Loc To}"
-                                     Text="{Binding To}" PlaceholderText="{loc:Loc RecipientPlaceholder}" />
+                            <mail:RecipientAutoCompleteBox x:Name="ToInput" MinHeight="30"
+                                     AutomationProperties.Name="{loc:Loc To}"
+                                     Text="{Binding To, Mode=TwoWay}" PlaceholderText="{loc:Loc RecipientPlaceholder}"
+                                     ItemsSource="{Binding RecipientContacts}"
+                                     ItemTemplate="{StaticResource RecipientSuggestionTemplate}" />
                             <Button Grid.Column="1" Classes="secondary" Content="{loc:Loc Cc}"
                                     Click="OnShowCc" IsVisible="{Binding !IsCcVisible}" />
                             <Button Grid.Column="2" Classes="secondary" Content="{loc:Loc Bcc}"
                                     Click="OnShowBcc" IsVisible="{Binding !IsBccVisible}" />
                         </Grid>
                         <TextBlock Grid.Row="2" Classes="fieldLabel" Text="{loc:Loc Cc}" IsVisible="{Binding IsCcVisible}" />
-                        <TextBox x:Name="CcInput" Grid.Row="2" Grid.Column="1" AutomationProperties.Name="{loc:Loc Cc}"
-                                 IsVisible="{Binding IsCcVisible}" Text="{Binding Cc}" />
+                        <mail:RecipientAutoCompleteBox x:Name="CcInput" Grid.Row="2" Grid.Column="1" MinHeight="30"
+                                 AutomationProperties.Name="{loc:Loc Cc}"
+                                 IsVisible="{Binding IsCcVisible}" Text="{Binding Cc, Mode=TwoWay}"
+                                 ItemsSource="{Binding RecipientContacts}"
+                                 ItemTemplate="{StaticResource RecipientSuggestionTemplate}" />
                         <TextBlock Grid.Row="3" Classes="fieldLabel" Text="{loc:Loc Bcc}" IsVisible="{Binding IsBccVisible}" />
-                        <TextBox x:Name="BccInput" Grid.Row="3" Grid.Column="1" AutomationProperties.Name="{loc:Loc Bcc}"
-                                 IsVisible="{Binding IsBccVisible}" Text="{Binding Bcc}" />
+                        <mail:RecipientAutoCompleteBox x:Name="BccInput" Grid.Row="3" Grid.Column="1" MinHeight="30"
+                                 AutomationProperties.Name="{loc:Loc Bcc}"
+                                 IsVisible="{Binding IsBccVisible}" Text="{Binding Bcc, Mode=TwoWay}"
+                                 ItemsSource="{Binding RecipientContacts}"
+                                 ItemTemplate="{StaticResource RecipientSuggestionTemplate}" />
                         <TextBlock Grid.Row="4" Classes="fieldLabel" Text="{loc:Loc Subject}" />
                         <TextBox Grid.Row="4" Grid.Column="1" AutomationProperties.Name="{loc:Loc Subject}"
                                  Text="{Binding Subject}" />

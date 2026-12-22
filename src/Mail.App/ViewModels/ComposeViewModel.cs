@@ -56,6 +56,8 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public ObservableCollection<ComposeAttachmentItem> Attachments { get; } = [];
 
+    public ObservableCollection<RecipientContact> RecipientContacts { get; } = [];
+
     [ObservableProperty]
     private bool hasAttachments;
 
@@ -188,7 +190,16 @@ public sealed partial class ComposeViewModel : ObservableObject
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(To) && string.IsNullOrWhiteSpace(Cc) && string.IsNullOrWhiteSpace(Bcc))
+        var to = RecipientAddress.ParseList(To);
+        var cc = RecipientAddress.ParseList(Cc);
+        var bcc = RecipientAddress.ParseList(Bcc);
+        if (!to.IsValid || !cc.IsValid || !bcc.IsValid)
+        {
+            ShowStatus(LocalizationService.Instance["InvalidEmail"], InfoBarSeverity.Error);
+            return;
+        }
+
+        if (to.Contacts.Count == 0 && cc.Contacts.Count == 0 && bcc.Contacts.Count == 0)
         {
             ShowStatus(LocalizationService.Instance["NoRecipients"], InfoBarSeverity.Error);
             return;
@@ -223,8 +234,23 @@ public sealed partial class ComposeViewModel : ObservableObject
             ShowStatus(LocalizationService.Instance["Sending"], InfoBarSeverity.Informational);
             await _saving;
             var paths = Attachments.Select(AttachmentPath).ToList();
-            var savedToSent = await _mailSender.SendAsync(SelectedAccount, To, Subject, ReadBody?.Invoke() ?? Body, paths, cc: Cc, bcc: Bcc,
+            var savedToSent = await _mailSender.SendAsync(SelectedAccount,
+                RecipientAddress.FormatList(to.Contacts), Subject, ReadBody?.Invoke() ?? Body, paths,
+                cc: RecipientAddress.FormatList(cc.Contacts), bcc: RecipientAddress.FormatList(bcc.Contacts),
                 replyThread: _replyThread, htmlBody: ReadHtml?.Invoke());
+            var sentContacts = to.Contacts.Concat(cc.Contacts).Concat(bcc.Contacts)
+                .GroupBy(contact => contact.Address, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToArray();
+            try
+            {
+                await _store.RecordSentRecipientsAsync(sentContacts);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Sent the message but could not update recipient history");
+            }
+
             if (_draftId is { } draftId)
             {
                 try
@@ -440,6 +466,7 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     private async Task LoadAccountsAsync(MailAccount? preferredAccount)
     {
+        var contactsTask = LoadRecipientContactsAsync();
         try
         {
             var accounts = await _store.GetAccountsAsync();
@@ -456,6 +483,23 @@ public sealed partial class ComposeViewModel : ObservableObject
         catch
         {
             // The compose window can still open; sending will report the error.
+        }
+
+        await contactsTask;
+    }
+
+    private async Task LoadRecipientContactsAsync()
+    {
+        try
+        {
+            var contacts = await _store.GetRecipientContactsAsync(limit: 300);
+            RecipientContacts.Clear();
+            foreach (var contact in contacts)
+                RecipientContacts.Add(contact);
+        }
+        catch
+        {
+            // Suggestions are optional; the recipient fields still accept manual input.
         }
     }
 

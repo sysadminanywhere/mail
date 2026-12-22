@@ -168,7 +168,8 @@ internal static class Program
         Check(store.GetFolderAsync(keep).GetAwaiter().GetResult() is not null);
         CheckDraft(store, account);
         CheckRecoveryAsync(store, account).GetAwaiter().GetResult();
-        CheckSendOutcome(store, account);
+        CheckSendOutcomeAsync(store, account).GetAwaiter().GetResult();
+        CheckRecipientAutocompleteAsync(store, account).GetAwaiter().GetResult();
         CheckStartTls(store).GetAwaiter().GetResult();
         CheckImapConversationBackfillAsync(store, account).GetAwaiter().GetResult();
         CheckImapIncrementalSyncAsync(store, account).GetAwaiter().GetResult();
@@ -617,14 +618,117 @@ internal static class Program
         Check(store.GetDraftsAsync().GetAwaiter().GetResult().Count == 0);
     }
 
-    private static void CheckSendOutcome(SqliteMailStore store, MailAccount account)
+    private static async Task CheckSendOutcomeAsync(SqliteMailStore store, MailAccount account)
     {
-        var sender = DispatchProxy.Create<IMailSender, MissingSentCopy>();
+        var sender = DispatchProxy.Create<IMailSender, RecordingSender>();
+        var recorder = (RecordingSender)sender;
         var compose = new ComposeViewModel(store, sender);
-        compose.Load(account, "recipient@example.test", "Test", "Test body");
+        compose.Load(account, "not-an-address", "Test", "Test body");
         Check(compose.SelectedAccount is not null);
-        compose.SendCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(compose.Outcome == ComposeOutcome.SentWithoutCopy);
+        await compose.SendCommand.ExecuteAsync(null);
+        Check(compose.StatusMessage == LocalizationService.Instance["InvalidEmail"] && recorder.Calls == 0);
+
+        compose.To = "Recipient Test <recipient.history@example.test>";
+        compose.Cc = "not-an-address";
+        await compose.SendCommand.ExecuteAsync(null);
+        Check(compose.StatusMessage == LocalizationService.Instance["InvalidEmail"] && recorder.Calls == 0);
+
+        compose.Cc = "Alice Cc <alice.cc@example.test>";
+        compose.Bcc = "bcc.history@example.test";
+        await compose.SendCommand.ExecuteAsync(null);
+        Check(compose.Outcome == ComposeOutcome.SentWithoutCopy && recorder.Calls == 1);
+        Check(recorder.LastTo == "Recipient Test <recipient.history@example.test>" &&
+            recorder.LastCc == "Alice Cc <alice.cc@example.test>" &&
+            recorder.LastBcc == "bcc.history@example.test");
+
+        var reopened = new SqliteMailStore(AppPaths.DatabasePath);
+        var to = (await reopened.GetRecipientContactsAsync("recipient.history")).Single();
+        var cc = (await reopened.GetRecipientContactsAsync("alice.cc")).Single();
+        var bcc = (await reopened.GetRecipientContactsAsync("bcc.history")).Single();
+        Check(to.Name == "Recipient Test" && cc.Name == "Alice Cc" && bcc.Address == "bcc.history@example.test");
+    }
+
+    private static async Task CheckRecipientAutocompleteAsync(SqliteMailStore store, MailAccount account)
+    {
+        var parsed = RecipientAddress.ParseList(
+            "Alice One <alice.one@example.test>, bob.one@example.test; \"Two, Name\" <two.one@example.test>");
+        Check(parsed.IsValid && parsed.Contacts.Count == 3);
+        Check(parsed.Contacts[0] is { Name: "Alice One", Address: "alice.one@example.test" } &&
+            parsed.Contacts[1].Address == "bob.one@example.test" &&
+            parsed.Contacts[2] is { Name: "Two, Name", Address: "two.one@example.test" });
+        Check(RecipientAddress.ParseList("alice.one@example.test, bad-address").InvalidValue == "bad-address");
+        Check(!RecipientAddress.ParseList("alice.one@example.test; bad-address").IsValid);
+        foreach (var invalid in new[]
+                 {
+                     "", "not-an-address", "@example.test", "a@", "a@b", "a@@b.test", "a b@example.test",
+                     "a@example..test", "a@-example.test", "a@example.test.", ".a@example.test", "a.@example.test",
+                 })
+        {
+            Check(!RecipientAddress.IsValidAddress(invalid));
+        }
+
+        foreach (var valid in new[]
+                 {
+                     "a@example.test", "first.last+tag@sub.example.test",
+                     "a!#$%&'*+-/=?^_`{|}~@example.test",
+                 })
+        {
+            Check(RecipientAddress.IsValidAddress(valid));
+        }
+
+        var bob = new RecipientContact("Bob Two", "bob.two@example.test");
+        Check(RecipientAddress.CurrentSegment("alice@example.test, bo") == "bo");
+        Check(RecipientAddress.QueryFromSegment("Alice <ali") == "ali");
+        Check(RecipientAddress.CompleteSegment("alice@example.test, bo", bob) ==
+            "alice@example.test, Bob Two <bob.two@example.test>");
+        Check(RecipientAddress.Matches(bob, "bob two") && RecipientAddress.MatchRank(bob, "bob") == 1);
+        Check(RecipientAddress.FormatList(parsed.Contacts) ==
+            "Alice One <alice.one@example.test>, bob.one@example.test, \"Two, Name\" <two.one@example.test>");
+
+        var folder = new MailFolder { AccountId = account.Id, FullName = "Recipient fixture", Role = FolderRole.Other };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var cached = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 1, Subject = "Recipient cache",
+            FromName = "Alice Sender", FromAddress = "alice.sender@example.test",
+            ToAddresses = "Bob Recipient <bob.recipient@example.test>",
+            CcAddresses = "Carol Copy <carol.copy@example.test>",
+            Date = DateTimeOffset.UtcNow.AddMinutes(-5),
+        };
+        cached.Id = await store.UpsertMessageAsync(cached);
+        await store.UpdateSearchIndexAsync();
+        try
+        {
+            var roundTrip = (await store.GetMessageAsync(cached.Id))!;
+            Check(roundTrip.CcAddresses == "Carol Copy <carol.copy@example.test>");
+            Check((await store.GetMessagesAsync(folder.Id, "carol.copy@example.test")).Single().Id == cached.Id);
+            Check((await store.GetMessagesAsync(folder.Id, "to:carol.copy@example.test")).Count == 0);
+
+            var from = (await store.GetRecipientContactsAsync("alice.sender")).Single();
+            var to = (await store.GetRecipientContactsAsync("bob.recipient")).Single();
+            var cc = (await store.GetRecipientContactsAsync("carol.copy")).Single();
+            Check(from is { Name: "Alice Sender", Address: "alice.sender@example.test" } &&
+                to is { Name: "Bob Recipient", Address: "bob.recipient@example.test" } &&
+                cc is { Name: "Carol Copy", Address: "carol.copy@example.test" });
+
+            await store.RecordSentRecipientsAsync([new RecipientContact("Bob History", "bob.history@example.test")]);
+            await store.RecordSentRecipientsAsync([new RecipientContact("", "BOB.HISTORY@example.test")]);
+            var history = await store.GetRecipientContactsAsync("bob.history");
+            Check(history.Count == 1 && history[0].Name == "Bob History");
+
+            var compose = new ComposeViewModel(store, null!);
+            compose.Load(account, "", "", "");
+            for (var attempt = 0; attempt < 100 && compose.RecipientContacts.Count == 0; attempt++)
+                await Task.Delay(20);
+            Check(compose.RecipientContacts.Any(contact => contact.Address == "carol.copy@example.test"));
+        }
+        finally
+        {
+            await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+            await store.UpdateSearchIndexAsync();
+        }
+
+        Console.WriteLine("Recipient autocomplete validates addresses, uses cached From/To/Cc and send history.");
     }
 
     private static async Task CheckStartTls(SqliteMailStore store)
@@ -1595,6 +1699,25 @@ public class BodyProbe : DispatchProxy
         FetchCount++;
         var message = (MessageSummary)args![2]!;
         return Task.FromResult(new MessageBody { MessageId = message.Id, Text = "Refreshed body" });
+    }
+}
+
+public class RecordingSender : DispatchProxy
+{
+    public int Calls { get; private set; }
+    public string? LastTo { get; private set; }
+    public string? LastCc { get; private set; }
+    public string? LastBcc { get; private set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name != nameof(IMailSender.SendAsync))
+            throw new NotSupportedException(method?.Name);
+        Calls++;
+        LastTo = args![1] as string;
+        LastCc = args[6] as string;
+        LastBcc = args[7] as string;
+        return Task.FromResult(false);
     }
 }
 

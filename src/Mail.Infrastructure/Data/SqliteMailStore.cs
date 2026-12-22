@@ -97,6 +97,7 @@ public sealed partial class SqliteMailStore : IMailStore
                 FromName TEXT NOT NULL DEFAULT '',
                 FromAddress TEXT NOT NULL DEFAULT '',
                 ToAddresses TEXT NOT NULL DEFAULT '',
+                CcAddresses TEXT NOT NULL DEFAULT '',
                 Date TEXT NOT NULL,
                 Preview TEXT NOT NULL DEFAULT '',
                 IsRead INTEGER NOT NULL DEFAULT 0,
@@ -119,6 +120,13 @@ public sealed partial class SqliteMailStore : IMailStore
                 ContentVersion INTEGER NOT NULL DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS RecipientHistory (
+                Address TEXT NOT NULL COLLATE NOCASE PRIMARY KEY,
+                Name TEXT NOT NULL DEFAULT '',
+                SentCount INTEGER NOT NULL DEFAULT 1,
+                LastSentAt TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS IX_Messages_Folder_Date ON Messages(FolderId, Date DESC);
             CREATE INDEX IF NOT EXISTS IX_Messages_Account_Date ON Messages(AccountId, Date DESC);
             """;
@@ -130,6 +138,7 @@ public sealed partial class SqliteMailStore : IMailStore
         await EnsureColumnAsync(connection, "Folders", "LastFullSyncAt", "TEXT NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Folders", "ServerMessageCount", "INTEGER NULL", cancellationToken);
         await EnsureColumnAsync(connection, "Messages", "ThreadReferences", "TEXT NULL", cancellationToken);
+        await EnsureColumnAsync(connection, "Messages", "CcAddresses", "TEXT NOT NULL DEFAULT ''", cancellationToken);
         command.CommandText = """
             CREATE INDEX IF NOT EXISTS IX_Messages_MissingThreadReferences
             ON Messages (FolderId, Uid) WHERE ThreadReferences IS NULL;
@@ -703,10 +712,10 @@ public sealed partial class SqliteMailStore : IMailStore
     {
         command.CommandText = """
             INSERT INTO Messages (
-                AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
+                AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses, CcAddresses,
                 Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences)
             VALUES (
-                $accountId, $folderId, $uid, $messageId, $subject, $fromName, $fromAddress, $to,
+                $accountId, $folderId, $uid, $messageId, $subject, $fromName, $fromAddress, $to, $cc,
                 $date, $preview, $isRead, $isFlagged, $hasAttachments, $size, $threadReferences)
             ON CONFLICT(FolderId, Uid) DO UPDATE SET
                 MessageId = excluded.MessageId,
@@ -714,6 +723,7 @@ public sealed partial class SqliteMailStore : IMailStore
                 FromName = excluded.FromName,
                 FromAddress = excluded.FromAddress,
                 ToAddresses = excluded.ToAddresses,
+                CcAddresses = excluded.CcAddresses,
                 Date = excluded.Date,
                 Preview = excluded.Preview,
                 IsRead = excluded.IsRead,
@@ -731,6 +741,7 @@ public sealed partial class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$fromName", DBNull.Value);
         command.Parameters.AddWithValue("$fromAddress", DBNull.Value);
         command.Parameters.AddWithValue("$to", DBNull.Value);
+        command.Parameters.AddWithValue("$cc", DBNull.Value);
         command.Parameters.AddWithValue("$date", DBNull.Value);
         command.Parameters.AddWithValue("$preview", DBNull.Value);
         command.Parameters.AddWithValue("$isRead", DBNull.Value);
@@ -750,6 +761,7 @@ public sealed partial class SqliteMailStore : IMailStore
         command.Parameters["$fromName"].Value = message.FromName;
         command.Parameters["$fromAddress"].Value = message.FromAddress;
         command.Parameters["$to"].Value = message.ToAddresses;
+        command.Parameters["$cc"].Value = message.CcAddresses;
         command.Parameters["$date"].Value = ToDb(message.Date.ToUniversalTime());
         command.Parameters["$preview"].Value = message.Preview;
         command.Parameters["$isRead"].Value = message.IsRead ? 1 : 0;
@@ -835,7 +847,7 @@ public sealed partial class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
-                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences, CcAddresses
             FROM Messages m
             WHERE m.FolderId = $folderId
               AND ($unread = 0 OR IsRead = 0)
@@ -846,7 +858,8 @@ public sealed partial class SqliteMailStore : IMailStore
               AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
               AND ($isRead IS NULL OR m.IsRead = $isRead)
               /* search candidates */
-              AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress, ToAddresses, Preview, $search)
+              AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress,
+                       ToAddresses || char(10) || CcAddresses, Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
                        WHERE b.MessageId = m.Id AND (contains_body_text(b.Text, b.Html, $search)
@@ -892,7 +905,7 @@ public sealed partial class SqliteMailStore : IMailStore
 
             SELECT m.Id, m.AccountId, m.FolderId, m.Uid, m.MessageId, m.Subject, m.FromName,
                    m.FromAddress, m.ToAddresses, m.Date, m.Preview, m.IsRead, m.IsFlagged,
-                   m.HasAttachments, m.Size, m.ThreadReferences
+                   m.HasAttachments, m.Size, m.ThreadReferences, m.CcAddresses
             FROM Messages m
             JOIN Folders f ON f.Id = m.FolderId
             JOIN Accounts a ON a.Id = m.AccountId
@@ -907,7 +920,8 @@ public sealed partial class SqliteMailStore : IMailStore
               AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
               AND ($isRead IS NULL OR m.IsRead = $isRead)
               /* search candidates */
-              AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress, m.ToAddresses, m.Preview, $search)
+              AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress,
+                       m.ToAddresses || char(10) || m.CcAddresses, m.Preview, $search)
                    OR EXISTS (
                        SELECT 1 FROM Bodies b
                        WHERE b.MessageId = m.Id AND (contains_body_text(b.Text, b.Html, $search)
@@ -962,7 +976,7 @@ public sealed partial class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, AccountId, FolderId, Uid, MessageId, Subject, FromName, FromAddress, ToAddresses,
-                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences
+                   Date, Preview, IsRead, IsFlagged, HasAttachments, Size, ThreadReferences, CcAddresses
             FROM Messages
             WHERE Id = $id;
             """;
@@ -1258,6 +1272,7 @@ public sealed partial class SqliteMailStore : IMailStore
         HasAttachments = reader.GetInt32(offset + 13) != 0,
         Size = reader.GetInt64(offset + 14),
         ThreadReferences = reader.IsDBNull(offset + 15) ? null : reader.GetString(offset + 15),
+        CcAddresses = reader.GetString(offset + 16),
     };
 
     private static void AddMessageQueryParameters(

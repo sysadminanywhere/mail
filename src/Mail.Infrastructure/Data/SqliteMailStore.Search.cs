@@ -9,7 +9,7 @@ namespace Mail.Infrastructure.Data;
 
 public sealed partial class SqliteMailStore
 {
-    private const int CurrentSearchSchemaVersion = 2;
+    private const int CurrentSearchSchemaVersion = 3;
     private readonly SemaphoreSlim _indexLock = new(1, 1);
 
     private static async Task InitializeSearchAsync(SqliteConnection connection, CancellationToken token)
@@ -58,9 +58,10 @@ public sealed partial class SqliteMailStore
             CREATE TRIGGER SearchNew AFTER INSERT ON Messages BEGIN
                 INSERT INTO SearchPending VALUES(new.Id) ON CONFLICT DO NOTHING;
             END;
-            CREATE TRIGGER SearchHeaders AFTER UPDATE OF Subject, FromName, FromAddress, ToAddresses, Preview, MessageId, ThreadReferences ON Messages
+            CREATE TRIGGER SearchHeaders AFTER UPDATE OF Subject, FromName, FromAddress, ToAddresses, CcAddresses, Preview, MessageId, ThreadReferences ON Messages
             WHEN old.Subject IS NOT new.Subject OR old.FromName IS NOT new.FromName
               OR old.FromAddress IS NOT new.FromAddress OR old.ToAddresses IS NOT new.ToAddresses
+              OR old.CcAddresses IS NOT new.CcAddresses
               OR old.Preview IS NOT new.Preview
               OR old.MessageId IS NOT new.MessageId OR old.ThreadReferences IS NOT new.ThreadReferences BEGIN
                 INSERT INTO SearchPending VALUES(new.Id) ON CONFLICT DO NOTHING;
@@ -131,7 +132,8 @@ public sealed partial class SqliteMailStore
                 command.Parameters.AddWithValue("$last", last);
                 command.CommandText = """
                     INSERT OR REPLACE INTO MessageSearchIndex(rowid, Terms)
-                    SELECT p.Id, index_text(m.Subject, m.FromName, m.FromAddress, m.ToAddresses, m.Preview,
+                    SELECT p.Id, index_text(m.Subject, m.FromName, m.FromAddress,
+                                           m.ToAddresses || char(10) || m.CcAddresses, m.Preview,
                                            attachment_names(b.AttachmentsJson), b.Text, b.Html)
                     FROM SearchPending p CROSS JOIN Messages m ON m.Id = p.Id
                     LEFT JOIN Bodies b ON b.MessageId = p.Id WHERE p.Id <= $last;
