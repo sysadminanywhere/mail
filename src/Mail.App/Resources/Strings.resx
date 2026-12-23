@@ -317,4 +317,14 @@ Subject: {2}</value></data>
   <data name="OutboxSent" xml:space="preserve"><value>Queued message sent: {0}</value></data>
   <data name="OutboxSendFailed" xml:space="preserve"><value>Could not send a queued message</value></data>
   <data name="OutboxQueueFailed" xml:space="preserve"><value>Could not save the message to the outbox</value></data>
+  <data name="NotificationsEnabled" xml:space="preserve"><value>Show new mail notifications</value></data>
+  <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
+  <data name="CacheUsage" xml:space="preserve"><value>Cache: {0}</value></data>
+  <data name="RefreshCache" xml:space="preserve"><value>Refresh cache size</value></data>
+  <data name="ClearCache" xml:space="preserve"><value>Clear cache</value></data>
+  <data name="ClearCacheConfirm" xml:space="preserve"><value>Clear cached message bodies and downloaded attachments? They will be downloaded again when needed.</value></data>
+  <data name="CacheCleared" xml:space="preserve"><value>Cache cleared: {0} freed.</value></data>
+  <data name="CacheClearFailed" xml:space="preserve"><value>Could not clear the cache: {0}</value></data>
+  <data name="OpenLogsFolder" xml:space="preserve"><value>Open logs folder</value></data>
+  <data name="LogsOpenFailed" xml:space="preserve"><value>Could not open the logs folder: {0}</value></data>
 </root>

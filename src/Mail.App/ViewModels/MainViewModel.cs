@@ -101,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         settingsLanguage = LocalizationService.Instance.LanguageCode;
         settingsTheme = AppSettings.Current.Theme is "Light" or "Dark" ? AppSettings.Current.Theme : "System";
         useOutboxQueue = AppSettings.Current.UseOutboxQueue;
+        notificationsEnabled = AppSettings.Current.NotificationsEnabled;
 
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _syncTimer.Tick += async (_, _) =>
@@ -282,6 +283,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AppSettings.Save();
     }
 
+    [ObservableProperty]
+    private bool notificationsEnabled;
+
+    partial void OnNotificationsEnabledChanged(bool value)
+    {
+        AppSettings.Current.NotificationsEnabled = value;
+        AppSettings.Save();
+    }
+
+    [ObservableProperty]
+    private string cacheSizeText = string.Empty;
+
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -307,6 +320,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ConfigureMailChecking(account);
             _syncTimer.Start();
             _ = RetryOutboxAsync();
+            _ = RefreshCacheSizeAsync();
             _ = SyncAllAsync(accounts: accounts.Where(account => account.CheckMailOnStartup).ToArray());
         }
         catch (Exception ex)
@@ -1122,12 +1136,84 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     internal Task OpenUpdateSettingsAsync() => ShowSettingsAsync(showUpdates: true);
 
-    private Task ShowSettingsAsync(bool showUpdates)
+    private async Task ShowSettingsAsync(bool showUpdates)
     {
         SettingsAccount = SettingsAccounts.FirstOrDefault(account => account.Id == GetCurrentAccount()?.Id)
                           ?? SettingsAccounts.FirstOrDefault();
-        return new SettingsWindow(this, showUpdates).ShowDialog(App.MainWindow);
+        await RefreshCacheSizeAsync();
+        await new SettingsWindow(this, showUpdates).ShowDialog(App.MainWindow);
     }
+
+    [RelayCommand]
+    private async Task RefreshCacheAsync()
+    {
+        await RefreshCacheSizeAsync();
+    }
+
+    [RelayCommand]
+    private async Task ClearCacheAsync()
+    {
+        var loc = LocalizationService.Instance;
+        if (!await _confirm(loc["ClearCacheConfirm"], loc["ClearCache"]))
+            return;
+
+        try
+        {
+            var before = await GetCacheSizeAsync();
+            await _store.ClearCachedBodiesAsync();
+            CacheStorage.ClearFileCache(AppPaths.DataDirectory);
+            var after = await GetCacheSizeAsync();
+            foreach (var attachment in Attachments)
+                attachment.Refresh();
+            CacheSizeText = FormatCacheSize(after);
+            StatusText = loc.Format("CacheCleared", FileSizeFormatter.Format(Math.Max(0, before - after)));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not clear the local cache");
+            StatusText = loc.Format("CacheClearFailed", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenLogsFolderAsync()
+    {
+        if (await DesktopDialogs.OpenFolderAsync(AppPaths.LogsDirectory))
+            return;
+
+        StatusText = LocalizationService.Instance.Format("LogsOpenFailed", AppPaths.LogsDirectory);
+    }
+
+    private async Task<long> GetCacheSizeAsync()
+    {
+        var fileSize = await Task.Run(() => CacheStorage.GetFileCacheSize(AppPaths.DataDirectory));
+        long bodySize = 0;
+        try
+        {
+            bodySize = await _store.GetCachedBodySizeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not measure cached message bodies");
+        }
+
+        return fileSize + bodySize;
+    }
+
+    private async Task RefreshCacheSizeAsync()
+    {
+        try
+        {
+            CacheSizeText = FormatCacheSize(await GetCacheSizeAsync());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not measure the local cache size");
+        }
+    }
+
+    private static string FormatCacheSize(long bytes) =>
+        LocalizationService.Instance.Format("CacheUsage", FileSizeFormatter.Format(bytes));
 
     partial void OnSettingsThemeChanged(string value)
     {
@@ -2479,6 +2565,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var current = SelectedSidebarItem;
         await ReloadSidebarAsync(current?.IsUnified == true, current?.Folder?.Id);
         await LoadMessagesAsync(preserveSelection: true);
+        await RefreshCacheSizeAsync();
     }
 
     private static string StripHtml(string? html)

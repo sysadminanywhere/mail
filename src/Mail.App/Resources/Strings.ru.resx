@@ -317,4 +317,14 @@
   <data name="OutboxSent" xml:space="preserve"><value>Письмо из очереди отправлено: {0}</value></data>
   <data name="OutboxSendFailed" xml:space="preserve"><value>Не удалось отправить письмо из очереди</value></data>
   <data name="OutboxQueueFailed" xml:space="preserve"><value>Не удалось сохранить письмо в очередь</value></data>
+  <data name="NotificationsEnabled" xml:space="preserve"><value>Показывать уведомления о новой почте</value></data>
+  <data name="Diagnostics" xml:space="preserve"><value>Диагностика</value></data>
+  <data name="CacheUsage" xml:space="preserve"><value>Кэш: {0}</value></data>
+  <data name="RefreshCache" xml:space="preserve"><value>Обновить размер кэша</value></data>
+  <data name="ClearCache" xml:space="preserve"><value>Очистить кэш</value></data>
+  <data name="ClearCacheConfirm" xml:space="preserve"><value>Очистить кэш писем и загруженные вложения? При необходимости они будут загружены снова.</value></data>
+  <data name="CacheCleared" xml:space="preserve"><value>Кэш очищен: освобождено {0}.</value></data>
+  <data name="CacheClearFailed" xml:space="preserve"><value>Не удалось очистить кэш: {0}</value></data>
+  <data name="OpenLogsFolder" xml:space="preserve"><value>Открыть папку логов</value></data>
+  <data name="LogsOpenFailed" xml:space="preserve"><value>Не удалось открыть папку логов: {0}</value></data>
 </root>

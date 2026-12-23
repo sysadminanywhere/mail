@@ -93,6 +93,10 @@ public interface IMailStore
 
     Task SaveBodyAsync(MessageBody body, CancellationToken cancellationToken = default);
 
+    Task<long> GetCachedBodySizeAsync(CancellationToken cancellationToken = default);
+
+    Task ClearCachedBodiesAsync(CancellationToken cancellationToken = default);
+
     Task<int> RemoveMovedMessagesAsync(MailFolder source, IReadOnlyList<long> messageIds,
         CancellationToken cancellationToken = default);
 

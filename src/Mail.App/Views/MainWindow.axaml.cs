@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
         ILogger<MainWindow>? logger = null) : this()
     {
         DataContext = viewModel;
+        RestoreWindowLayout();
         var notifications = new WindowNotificationManager(this) { Position = NotificationPosition.BottomRight };
         var loc = LocalizationService.Instance;
         var closed = false;
@@ -55,8 +57,10 @@ public partial class MainWindow : Window
             viewModel.PropertyChanged -= OnViewModelChanged;
             loc.LanguageChanged -= OnLanguageChanged;
         };
+        Closing += (_, _) => SaveWindowLayout();
         Opened += async (_, _) =>
         {
+            EnsureWindowVisible();
             UpdateTaskbarBadge();
             await viewModel.InitializeAsync();
         };
@@ -109,6 +113,9 @@ public partial class MainWindow : Window
 
         async void OnNewMail(object? sender, int count)
         {
+            if (!viewModel.NotificationsEnabled)
+                return;
+
             var title = loc["NewMailNotificationTitle"];
             var message = loc.Format("NewMailNotification", count);
             if (OperatingSystem.IsWindows())
@@ -127,6 +134,84 @@ public partial class MainWindow : Window
             if (!closed)
                 notifications.Show(new Notification(title, message));
         }
+    }
+
+    private void RestoreWindowLayout()
+    {
+        var settings = AppSettings.Current;
+        if (WindowLayout.TryGetWindowSize(settings.WindowWidth, settings.WindowHeight, MinWidth, MinHeight,
+                out var width, out var height))
+        {
+            Width = width;
+            Height = height;
+        }
+
+        if (settings.WindowLeft is int left && settings.WindowTop is int top)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint(left, top);
+        }
+
+        var folderWidth = WindowLayout.NormalizeFolderPaneWidth(settings.FolderPaneWidth);
+        if (folderWidth > 0)
+            MailContentGrid.ColumnDefinitions[0].Width = new GridLength(folderWidth, GridUnitType.Pixel);
+        var messageWidth = WindowLayout.NormalizeMessagePaneWidth(settings.MessagePaneWidth);
+        if (messageWidth > 0)
+            MailContentGrid.ColumnDefinitions[2].Width = new GridLength(messageWidth, GridUnitType.Pixel);
+        if (settings.WindowMaximized)
+            WindowState = WindowState.Maximized;
+    }
+
+    private void EnsureWindowVisible()
+    {
+        if (WindowState != WindowState.Normal)
+            return;
+
+        IReadOnlyList<PixelRect> workingAreas;
+        try
+        {
+            workingAreas = Screens.All.Select(screen => screen.WorkingArea).ToArray();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        {
+            return;
+        }
+
+        var size = new PixelSize(Math.Max(1, (int)Math.Round(Bounds.Width)), Math.Max(1, (int)Math.Round(Bounds.Height)));
+        if (workingAreas.Count == 0 || WindowLayout.IsPositionVisible(Position, size, workingAreas))
+            return;
+
+        var area = (Screens.Primary ?? Screens.All[0]).WorkingArea;
+        Position = new PixelPoint(
+            area.X + Math.Max(0, (area.Width - size.Width) / 2),
+            area.Y + Math.Max(0, (area.Height - size.Height) / 2));
+    }
+
+    private void SaveWindowLayout()
+    {
+        var settings = AppSettings.Current;
+        if (WindowState == WindowState.Normal)
+        {
+            var width = Bounds.Width;
+            var height = Bounds.Height;
+            if (width >= MinWidth && height >= MinHeight)
+            {
+                settings.WindowWidth = width;
+                settings.WindowHeight = height;
+            }
+
+            settings.WindowLeft = Position.X;
+            settings.WindowTop = Position.Y;
+        }
+
+        settings.WindowMaximized = WindowState == WindowState.Maximized;
+        var folderWidth = WindowLayout.NormalizeFolderPaneWidth(MailContentGrid.ColumnDefinitions[0].ActualWidth);
+        if (folderWidth > 0)
+            settings.FolderPaneWidth = folderWidth;
+        var messageWidth = WindowLayout.NormalizeMessagePaneWidth(MailContentGrid.ColumnDefinitions[2].ActualWidth);
+        if (messageWidth > 0)
+            settings.MessagePaneWidth = messageWidth;
+        AppSettings.Save();
     }
 
     private void ShowUpdateNotification(string version)

@@ -1158,6 +1158,43 @@ public sealed partial class SqliteMailStore : IMailStore
         }
     }
 
+    public async Task<long> GetCachedBodySizeAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COALESCE(SUM(
+                COALESCE(LENGTH(CAST(Html AS BLOB)), 0) +
+                COALESCE(LENGTH(CAST(Text AS BLOB)), 0) +
+                COALESCE(LENGTH(CAST(AttachmentsJson AS BLOB)), 0) +
+                COALESCE(LENGTH(CAST(ReplyInfoJson AS BLOB)), 0)), 0)
+            FROM Bodies;
+            """;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
+    }
+
+    public async Task ClearCachedBodiesAsync(CancellationToken cancellationToken = default)
+    {
+        await using (var connection = await OpenAsync(cancellationToken))
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM Bodies;";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        try
+        {
+            await using var connection = await OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "VACUUM;";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (SqliteException)
+        {
+            // The cached content is gone even if the database cannot be compacted immediately.
+        }
+    }
+
     public Task<int> RemoveMovedMessagesAsync(MailFolder source, IReadOnlyList<long> messageIds,
         CancellationToken cancellationToken = default) =>
         UpdateSelectedAsync(source, messageIds, null, cancellationToken);

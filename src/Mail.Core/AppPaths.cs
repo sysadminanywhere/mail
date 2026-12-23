@@ -9,6 +9,7 @@ public static class AppPaths
     public static string SettingsPath => Path.Combine(DataDirectory, "settings.json");
     public static string WebViewDataDirectory => Path.Combine(DataDirectory, "WebView2");
     public static string AttachmentsDirectory => Path.Combine(DataDirectory, "Attachments");
+    public static string LogsDirectory => Path.Combine(DataDirectory, "logs");
 
     public static void EnsureCreated() => Directory.CreateDirectory(DataDirectory);
 

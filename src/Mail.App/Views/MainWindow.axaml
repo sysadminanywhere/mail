@@ -161,7 +161,7 @@
                 </Button>
             </Grid>
         </Border>
-        <Grid Grid.Row="1" Margin="10,9,10,7">
+        <Grid x:Name="MailContentGrid" Grid.Row="1" Margin="10,9,10,7">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="226" MinWidth="192" MaxWidth="340" />
                 <ColumnDefinition Width="8" />

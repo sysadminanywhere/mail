@@ -33,6 +33,7 @@ public partial class App : Application
             {
                 logging.ClearProviders();
                 logging.AddDebug();
+                logging.AddProvider(new RotatingFileLoggerProvider(AppPaths.LogsDirectory));
             })
             .ConfigureServices(services =>
             {

@@ -19,6 +19,15 @@ public sealed class AppSettings
     public int ReadingZoom { get; set; } = 100;
     public bool GroupConversations { get; set; } = true;
     public bool UseOutboxQueue { get; set; }
+    public bool NotificationsEnabled { get; set; } = true;
+
+    public double WindowWidth { get; set; }
+    public double WindowHeight { get; set; }
+    public int? WindowLeft { get; set; }
+    public int? WindowTop { get; set; }
+    public bool WindowMaximized { get; set; }
+    public double FolderPaneWidth { get; set; }
+    public double MessagePaneWidth { get; set; }
 
     public MessageSortOrder MessageSort { get; set; }
 

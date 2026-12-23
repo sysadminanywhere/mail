@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -42,6 +44,28 @@ internal static class DesktopDialogs
 
     public static async Task<bool> ConfirmAsync(string message, string title) =>
         await PickActionAsync(Owner, message, title, "Yes", "No") == "Yes";
+
+    public static async Task<bool> OpenFolderAsync(string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            if (OperatingSystem.IsWindows())
+            {
+                using var process = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{directory}\"")
+                {
+                    UseShellExecute = true,
+                });
+                return process is not null;
+            }
+
+            return await Owner.Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(directory));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            return false;
+        }
+    }
 
     public static Task<string?> ShowMessageAsync(string message, string title) =>
         PickActionAsync(Owner, message, title, "Close");
