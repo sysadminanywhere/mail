@@ -47,6 +47,7 @@
                     <StackPanel Spacing="6">
                         <CheckBox Content="{loc:Loc GroupConversations}" IsChecked="{Binding GroupConversations, Mode=TwoWay}" />
                         <CheckBox Content="{loc:Loc CompactList}" IsChecked="{Binding CompactList, Mode=TwoWay}" />
+                        <CheckBox Content="{loc:Loc UseOutboxQueue}" IsChecked="{Binding UseOutboxQueue, Mode=TwoWay}" />
                     </StackPanel>
                 </Border>
                 <Border x:Name="UpdatesPanel" Margin="0,12,0,0" Classes="paper" Padding="16">

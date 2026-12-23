@@ -19,6 +19,10 @@ public interface IMailStore
     Task SaveDraftAsync(MailDraft draft, CancellationToken cancellationToken = default);
     Task DeleteDraftAsync(Guid draftId, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<MailOutboxItem>> GetOutboxAsync(CancellationToken cancellationToken = default);
+    Task SaveOutboxItemAsync(MailOutboxItem item, CancellationToken cancellationToken = default);
+    Task DeleteOutboxItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<RecipientContact>> GetRecipientContactsAsync(string? query = null, int limit = 200,
         CancellationToken cancellationToken = default);
 

@@ -12,6 +12,7 @@ public enum ComposeOutcome
     Closed,
     Sent,
     SentWithoutCopy,
+    Queued,
 }
 
 public interface IComposeService

@@ -236,11 +236,80 @@ public sealed partial class ComposeViewModel : ObservableObject
 
             ShowStatus(LocalizationService.Instance["Sending"], InfoBarSeverity.Informational);
             await _saving;
-            var paths = Attachments.Select(AttachmentPath).ToList();
-            var savedToSent = await _mailSender.SendAsync(SelectedAccount,
-                RecipientAddress.FormatList(to.Contacts), Subject, ReadBody?.Invoke() ?? Body, paths,
-                cc: RecipientAddress.FormatList(cc.Contacts), bcc: RecipientAddress.FormatList(bcc.Contacts),
-                replyThread: _replyThread, htmlBody: ReadHtml?.Invoke());
+            var loc = LocalizationService.Instance;
+            var toList = RecipientAddress.FormatList(to.Contacts);
+            var ccList = RecipientAddress.FormatList(cc.Contacts);
+            var bccList = RecipientAddress.FormatList(bcc.Contacts);
+            var body = ReadBody?.Invoke() ?? Body;
+            var htmlBody = ReadHtml?.Invoke();
+            var richText = ReadRichText?.Invoke();
+            var draft = await PersistAsync(richText, body);
+
+            bool savedToSent;
+            try
+            {
+                savedToSent = await _mailSender.SendAsync(SelectedAccount, toList, Subject, body,
+                    draft.AttachmentPaths, cc: ccList, bcc: bccList, replyThread: _replyThread, htmlBody: htmlBody);
+            }
+            catch (Exception ex)
+            {
+                var failedDraft = draft;
+                try
+                {
+                    failedDraft = await PersistAsync(richText, body);
+                }
+                catch (Exception saveEx)
+                {
+                    _logger?.LogWarning(saveEx, "Could not save the draft after an SMTP send failure");
+                }
+
+                if (AppSettings.Current.UseOutboxQueue)
+                {
+                    try
+                    {
+                        var now = DateTimeOffset.UtcNow;
+                        var existing = (await _store.GetOutboxAsync())
+                            .FirstOrDefault(item => item.DraftId == failedDraft.Id);
+                        var queued = existing is null
+                            ? new MailOutboxItem(Guid.NewGuid(), SelectedAccount.Id, To, Cc, Bcc, Subject,
+                                body, failedDraft.AttachmentPaths, now, AttemptCount: 1, LastAttemptAt: now,
+                                LastError: ex.Message, HtmlBody: htmlBody, ReplyThread: _replyThread,
+                                DraftId: failedDraft.Id)
+                            : existing with
+                            {
+                                AccountId = SelectedAccount.Id,
+                                To = To,
+                                Cc = Cc,
+                                Bcc = Bcc,
+                                Subject = Subject,
+                                Body = body,
+                                AttachmentPaths = failedDraft.AttachmentPaths,
+                                QueuedAt = now,
+                                AttemptCount = existing.AttemptCount + 1,
+                                LastAttemptAt = now,
+                                LastError = ex.Message,
+                                HtmlBody = htmlBody,
+                                ReplyThread = _replyThread,
+                                DraftId = failedDraft.Id,
+                            };
+                        await _store.SaveOutboxItemAsync(queued);
+                        Outcome = ComposeOutcome.Queued;
+                        RequestClose?.Invoke(this, true);
+                        return;
+                    }
+                    catch (Exception queueEx)
+                    {
+                        _logger?.LogWarning(queueEx, "Could not queue the message after an SMTP failure");
+                        ShowStatus($"{loc["SendFailed"]}: {ex.Message}. {loc["OutboxQueueFailed"]}: {queueEx.Message}",
+                            InfoBarSeverity.Error);
+                        return;
+                    }
+                }
+
+                ShowStatus($"{loc["SendFailed"]}: {ex.Message}", InfoBarSeverity.Error);
+                return;
+            }
+
             var sentContacts = to.Contacts.Concat(cc.Contacts).Concat(bcc.Contacts)
                 .GroupBy(contact => contact.Address, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.First())
@@ -256,6 +325,20 @@ public sealed partial class ComposeViewModel : ObservableObject
 
             if (_draftId is { } draftId)
             {
+                try
+                {
+                    foreach (var queued in (await _store.GetOutboxAsync())
+                                 .Where(item => item.DraftId == draftId))
+                    {
+                        await _store.DeleteOutboxItemAsync(queued.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Sent the message but could not remove queued copies for draft {DraftId}",
+                        draftId);
+                }
+
                 try
                 {
                     await _store.DeleteDraftAsync(draftId);
@@ -308,12 +391,13 @@ public sealed partial class ComposeViewModel : ObservableObject
         return success;
     }
 
-    private async Task PersistAsync(string? richText = null)
+    private async Task<MailDraft> PersistAsync(string? richText = null, string? bodyText = null)
     {
         var items = Attachments.ToArray();
         var paths = new string[items.Length];
         var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount!.Id, To, Cc, Bcc, Subject,
-            ReadBody?.Invoke() ?? Body, paths, DateTimeOffset.UtcNow, _replyThread, richText ?? ReadRichText?.Invoke());
+            bodyText ?? ReadBody?.Invoke() ?? Body, paths, DateTimeOffset.UtcNow, _replyThread,
+            richText ?? ReadRichText?.Invoke());
         var root = Path.Combine(AppPaths.DataDirectory, "DraftAttachments");
         for (var i = 0; i < items.Length; i++)
         {
@@ -340,6 +424,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         await _store.SaveDraftAsync(draft);
         _draftId = draft.Id;
         IsSavedDraft = true;
+        return draft;
     }
 
     public async Task<bool> DiscardChangesAsync()

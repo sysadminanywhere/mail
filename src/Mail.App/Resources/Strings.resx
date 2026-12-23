@@ -310,4 +310,11 @@ Subject: {2}</value></data>
   <data name="EmptyJunk" xml:space="preserve"><value>Empty spam</value></data>
   <data name="EmptyJunkConfirm" xml:space="preserve"><value>Permanently delete all messages in Spam?</value></data>
   <data name="FolderEmptied" xml:space="preserve"><value>All messages were deleted from {0}.</value></data>
+  <data name="UseOutboxQueue" xml:space="preserve"><value>Retry failed outgoing messages when the network is available</value></data>
+  <data name="MessageQueued" xml:space="preserve"><value>Message queued to send when the network is available</value></data>
+  <data name="OutboxAccountMissing" xml:space="preserve"><value>The account for this queued message no longer exists.</value></data>
+  <data name="OutboxAttachmentMissing" xml:space="preserve"><value>Queued attachment is missing: {0}</value></data>
+  <data name="OutboxSent" xml:space="preserve"><value>Queued message sent: {0}</value></data>
+  <data name="OutboxSendFailed" xml:space="preserve"><value>Could not send a queued message</value></data>
+  <data name="OutboxQueueFailed" xml:space="preserve"><value>Could not save the message to the outbox</value></data>
 </root>

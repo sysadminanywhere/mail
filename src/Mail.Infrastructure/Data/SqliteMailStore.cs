@@ -70,6 +70,13 @@ public sealed partial class SqliteMailStore : IMailStore
                 UpdatedAt TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS Outbox (
+                Id TEXT NOT NULL PRIMARY KEY,
+                AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
+                Content TEXT NOT NULL,
+                QueuedAt TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS Folders (
                 Id INTEGER NOT NULL CONSTRAINT PK_Folders PRIMARY KEY AUTOINCREMENT,
                 AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
@@ -201,6 +208,8 @@ public sealed partial class SqliteMailStore : IMailStore
             FROM Bodies b, json_each(b.AttachmentsJson) a WHERE b.AttachmentsJson IS NOT NULL
             UNION ALL
             SELECT p.value FROM Drafts d, json_each(d.Content, '$.AttachmentPaths') p
+            UNION ALL
+            SELECT p.value FROM Outbox o, json_each(o.Content, '$.AttachmentPaths') p
             """;
         await using (var reader = await command.ExecuteReaderAsync())
         {
@@ -387,6 +396,50 @@ public sealed partial class SqliteMailStore : IMailStore
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Drafts WHERE Id = $id;";
         command.Parameters.AddWithValue("$id", draftId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MailOutboxItem>> GetOutboxAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Content FROM Outbox ORDER BY QueuedAt, Id;";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var items = new List<MailOutboxItem>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (JsonSerializer.Deserialize<MailOutboxItem>(reader.GetString(0)) is { } item)
+            {
+                items.Add(item);
+            }
+        }
+
+        return items;
+    }
+
+    public async Task SaveOutboxItemAsync(MailOutboxItem item, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO Outbox (Id, AccountId, Content, QueuedAt)
+            VALUES ($id, $accountId, $content, $queuedAt)
+            ON CONFLICT(Id) DO UPDATE SET
+                AccountId = excluded.AccountId, Content = excluded.Content, QueuedAt = excluded.QueuedAt;
+            """;
+        command.Parameters.AddWithValue("$id", item.Id.ToString("D"));
+        command.Parameters.AddWithValue("$accountId", item.AccountId.ToString("D"));
+        command.Parameters.AddWithValue("$content", JsonSerializer.Serialize(item));
+        command.Parameters.AddWithValue("$queuedAt", ToDb(item.QueuedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task DeleteOutboxItemAsync(Guid itemId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM Outbox WHERE Id = $id;";
+        command.Parameters.AddWithValue("$id", itemId.ToString("D"));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

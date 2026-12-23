@@ -18,6 +18,7 @@ public sealed class AppSettings
     public bool CompactList { get; set; }
     public int ReadingZoom { get; set; } = 100;
     public bool GroupConversations { get; set; } = true;
+    public bool UseOutboxQueue { get; set; }
 
     public MessageSortOrder MessageSort { get; set; }
 

@@ -310,4 +310,11 @@
   <data name="EmptyJunk" xml:space="preserve"><value>Очистить спам</value></data>
   <data name="EmptyJunkConfirm" xml:space="preserve"><value>Удалить все письма из спама без возможности восстановления?</value></data>
   <data name="FolderEmptied" xml:space="preserve"><value>Все письма из папки «{0}» удалены.</value></data>
+  <data name="UseOutboxQueue" xml:space="preserve"><value>Повторять отправку неудачных писем при появлении сети</value></data>
+  <data name="MessageQueued" xml:space="preserve"><value>Письмо поставлено в очередь на отправку при появлении сети</value></data>
+  <data name="OutboxAccountMissing" xml:space="preserve"><value>Учётная запись для этого письма в очереди больше не существует.</value></data>
+  <data name="OutboxAttachmentMissing" xml:space="preserve"><value>Вложение из очереди не найдено: {0}</value></data>
+  <data name="OutboxSent" xml:space="preserve"><value>Письмо из очереди отправлено: {0}</value></data>
+  <data name="OutboxSendFailed" xml:space="preserve"><value>Не удалось отправить письмо из очереди</value></data>
+  <data name="OutboxQueueFailed" xml:space="preserve"><value>Не удалось сохранить письмо в очередь</value></data>
 </root>

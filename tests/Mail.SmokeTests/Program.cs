@@ -171,6 +171,7 @@ internal static class Program
         CheckDraft(store, account);
         CheckRecoveryAsync(store, account).GetAwaiter().GetResult();
         CheckSendOutcomeAsync(store, account).GetAwaiter().GetResult();
+        CheckSendReliabilityAsync(store, account).GetAwaiter().GetResult();
         CheckRecipientAutocompleteAsync(store, account).GetAwaiter().GetResult();
         CheckFolderManagementAsync(store).GetAwaiter().GetResult();
         CheckStartTls(store).GetAwaiter().GetResult();
@@ -676,6 +677,198 @@ internal static class Program
         var cc = (await reopened.GetRecipientContactsAsync("alice.cc")).Single();
         var bcc = (await reopened.GetRecipientContactsAsync("bcc.history")).Single();
         Check(to.Name == "Recipient Test" && cc.Name == "Alice Cc" && bcc.Address == "bcc.history@example.test");
+    }
+
+    private static async Task CheckSendReliabilityAsync(SqliteMailStore store, MailAccount account)
+    {
+        var loc = LocalizationService.Instance;
+        var originalQueue = AppSettings.Current.UseOutboxQueue;
+        var initialDraftIds = (await store.GetDraftsAsync()).Select(draft => draft.Id).ToHashSet();
+        var initialOutboxIds = (await store.GetOutboxAsync()).Select(item => item.Id).ToHashSet();
+        try
+        {
+            AppSettings.Current.UseOutboxQueue = false;
+            AppSettings.Save();
+            Check(!AppSettings.Load().UseOutboxQueue);
+
+            var sender = DispatchProxy.Create<IMailSender, RecordingSender>();
+            var recorder = (RecordingSender)sender;
+            var compose = new ComposeViewModel(store, sender);
+            compose.Load(account, "Reliable Recipient <reliable@example.test>", "Reliable subject", "Reliable body");
+            await WaitUntilAsync(() => compose.SelectedAccount is not null);
+            compose.Body = "Reliable body";
+            MailDraft? draftAtSend = null;
+            recorder.OnSend = () =>
+            {
+                draftAtSend = store.GetDraftsAsync().GetAwaiter().GetResult()
+                    .FirstOrDefault(draft => draft.Subject == "Reliable subject");
+            };
+            recorder.Failure = new IOException("SMTP unavailable");
+            await compose.SendCommand.ExecuteAsync(null);
+            Check(draftAtSend is { Subject: "Reliable subject", Body: "Reliable body" } &&
+                  recorder.Calls == 1 && compose.Outcome == ComposeOutcome.Closed &&
+                  compose.StatusMessage.StartsWith(loc["SendFailed"], StringComparison.Ordinal));
+            var failedDraft = (await store.GetDraftsAsync()).Single(draft => draft.Id == draftAtSend!.Id);
+            Check(failedDraft.Subject == "Reliable subject" && failedDraft.Body == "Reliable body" &&
+                  failedDraft.To == "Reliable Recipient <reliable@example.test>");
+            Check(!(await store.GetOutboxAsync()).Any(item => item.DraftId == failedDraft.Id));
+            await store.DeleteDraftAsync(failedDraft.Id);
+
+            AppSettings.Current.UseOutboxQueue = true;
+            AppSettings.Save();
+            Check(AppSettings.Load().UseOutboxQueue);
+
+            var attachmentSource = Path.Combine(AppPaths.DataDirectory, "outbox-source.txt");
+            await File.WriteAllTextAsync(attachmentSource, "outbox attachment");
+            var queuedSender = DispatchProxy.Create<IMailSender, RecordingSender>();
+            var queuedRecorder = (RecordingSender)queuedSender;
+            var queuedCompose = new ComposeViewModel(store, queuedSender);
+            queuedCompose.Load(account, "Queued Recipient <queued@example.test>", "Queued subject", "Queued body",
+                [attachmentSource]);
+            queuedCompose.Cc = "queued.cc@example.test";
+            queuedCompose.Bcc = "queued.bcc@example.test";
+            queuedCompose.ReadHtml = () => "<p>Queued HTML</p>";
+            queuedCompose.ReadRichText = () => "queued-richtext";
+            await WaitUntilAsync(() => queuedCompose.SelectedAccount is not null);
+            queuedCompose.Body = "Queued body";
+            var closeRequested = false;
+            queuedCompose.RequestClose += (_, result) => closeRequested |= result;
+            queuedRecorder.Failure = new IOException("SMTP offline");
+            await queuedCompose.SendCommand.ExecuteAsync(null);
+            Check(queuedCompose.Outcome == ComposeOutcome.Queued && closeRequested &&
+                  queuedRecorder.Calls == 1);
+            var queuedDraft = (await store.GetDraftsAsync()).Single(draft => draft.Subject == "Queued subject");
+            var queuedItem = (await store.GetOutboxAsync()).Single(item => item.DraftId == queuedDraft.Id);
+            var queuedAttachment = await File.ReadAllTextAsync(queuedItem.AttachmentPaths.Single());
+            Check(queuedItem.AccountId == account.Id && queuedItem.To == "Queued Recipient <queued@example.test>" &&
+                  queuedItem.Cc == "queued.cc@example.test" && queuedItem.Bcc == "queued.bcc@example.test" &&
+                  queuedItem.Subject == "Queued subject" && queuedItem.Body == "Queued body" &&
+                  queuedItem.HtmlBody == "<p>Queued HTML</p>" && queuedItem.AttemptCount == 1 &&
+                  queuedItem.LastAttemptAt is not null && queuedItem.LastError == "SMTP offline" &&
+                  queuedItem.QueuedAt >= queuedDraft.UpdatedAt &&
+                  queuedDraft.RichText == "queued-richtext" &&
+                  queuedDraft.AttachmentPaths.SequenceEqual(queuedItem.AttachmentPaths) &&
+                  queuedItem.AttachmentPaths.Single() != attachmentSource &&
+                  queuedAttachment == "outbox attachment");
+
+            var sync = DispatchProxy.Create<IMailService, PartialSync>();
+            using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!,
+                NullLogger<MainViewModel>.Instance, mailSender: queuedSender);
+            queuedRecorder.Failure = new IOException("Still offline");
+            Check(await vm.RetryOutboxAsync() == 0);
+            queuedItem = (await store.GetOutboxAsync()).Single(item => item.DraftId == queuedDraft.Id);
+            Check(queuedItem.AttemptCount == 2 && queuedItem.LastError == "Still offline" &&
+                  queuedRecorder.Calls == 2 &&
+                  vm.StatusText.StartsWith(loc["OutboxSendFailed"], StringComparison.Ordinal));
+            Check((await store.GetDraftsAsync()).Any(draft => draft.Id == queuedDraft.Id));
+
+            var reopened = new ComposeViewModel(store, queuedSender);
+            reopened.Load(account, string.Empty, string.Empty, string.Empty, draft: queuedDraft);
+            await WaitUntilAsync(() => reopened.SelectedAccount is not null);
+            reopened.Subject = "Queued updated";
+            reopened.Body = "Updated body";
+            await reopened.SendCommand.ExecuteAsync(null);
+            Check(reopened.Outcome == ComposeOutcome.Queued && queuedRecorder.Calls == 3);
+            var deduplicated = await store.GetOutboxAsync();
+            var updatedItem = deduplicated.Single(item => item.DraftId == queuedDraft.Id);
+            var updatedDraft = (await store.GetDraftsAsync()).Single(draft => draft.Id == queuedDraft.Id);
+            Check(deduplicated.Count(item => item.DraftId == queuedDraft.Id) == 1 &&
+                  updatedItem.Id == queuedItem.Id && updatedItem.Subject == "Queued updated" &&
+                  updatedItem.Body == "Updated body" && updatedItem.AttemptCount == 3 &&
+                  updatedItem.LastError == "Still offline" && updatedDraft.Subject == "Queued updated" &&
+                  updatedDraft.Body == "Updated body" && updatedItem.QueuedAt >= updatedDraft.UpdatedAt);
+
+            queuedRecorder.Failure = null;
+            queuedRecorder.Result = true;
+            Check(await vm.RetryOutboxAsync() == 1);
+            Check((await store.GetOutboxAsync()).All(item => item.DraftId != queuedDraft.Id));
+            Check((await store.GetDraftsAsync()).All(draft => draft.Id != queuedDraft.Id));
+            Check(queuedRecorder.Calls == 4 && queuedRecorder.LastTo == updatedItem.To &&
+                  queuedRecorder.LastCc == updatedItem.Cc && queuedRecorder.LastBcc == updatedItem.Bcc &&
+                  queuedRecorder.LastSubject == "Queued updated" && queuedRecorder.LastBody == "Updated body" &&
+                  queuedRecorder.LastAttachments is not null &&
+                  queuedRecorder.LastAttachments.SequenceEqual(updatedItem.AttachmentPaths) &&
+                  vm.StatusText == loc.Format("OutboxSent", "Queued updated"));
+            var sentAddresses = (await store.GetRecipientContactsAsync(null, 1000))
+                .Select(contact => contact.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Check(sentAddresses.Contains("queued@example.test") && sentAddresses.Contains("queued.cc@example.test") &&
+                  sentAddresses.Contains("queued.bcc@example.test"));
+            Check(await vm.RetryOutboxAsync() == 0 && queuedRecorder.Calls == 4);
+
+            var newerDraftId = Guid.NewGuid();
+            await store.SaveDraftAsync(new MailDraft(newerDraftId, account.Id, "newer@example.test", "", "",
+                "Edited queued draft", "Keep edits", [], DateTimeOffset.UtcNow));
+            var newerItem = new MailOutboxItem(Guid.NewGuid(), account.Id, "newer@example.test", "", "",
+                "Queued old", "Old body", [], DateTimeOffset.UtcNow.AddSeconds(-1), DraftId: newerDraftId);
+            await store.SaveOutboxItemAsync(newerItem);
+            Check(await vm.RetryOutboxAsync() == 1);
+            Check((await store.GetOutboxAsync()).All(item => item.Id != newerItem.Id));
+            Check((await store.GetDraftsAsync()).SingleOrDefault(draft => draft.Id == newerDraftId) is
+                { Subject: "Edited queued draft", Body: "Keep edits" });
+            await store.DeleteDraftAsync(newerDraftId);
+
+            var missingPath = Path.Combine(AppPaths.DataDirectory, "missing-queued.txt");
+            if (File.Exists(missingPath))
+                File.Delete(missingPath);
+            var missingItem = new MailOutboxItem(Guid.NewGuid(), account.Id, "missing@example.test", "", "",
+                "Missing attachment", "Body", [missingPath], DateTimeOffset.UtcNow);
+            await store.SaveOutboxItemAsync(missingItem);
+            var callsBeforeMissing = queuedRecorder.Calls;
+            Check(await vm.RetryOutboxAsync() == 0 && queuedRecorder.Calls == callsBeforeMissing);
+            var failedMissing = (await store.GetOutboxAsync()).Single(item => item.Id == missingItem.Id);
+            Check(failedMissing.AttemptCount == 1 && failedMissing.LastError is not null &&
+                  failedMissing.LastError.Contains("missing-queued.txt", StringComparison.Ordinal));
+            await store.DeleteOutboxItemAsync(missingItem.Id);
+
+            var cleanupDirectory = Path.Combine(AppPaths.DataDirectory, "DraftAttachments", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(cleanupDirectory);
+            var cleanupPath = Path.Combine(cleanupDirectory, "queued.txt");
+            await File.WriteAllTextAsync(cleanupPath, "queued attachment");
+            File.SetLastWriteTimeUtc(cleanupPath, DateTime.UtcNow.AddDays(-40));
+            var cleanupItem = new MailOutboxItem(Guid.NewGuid(), account.Id, "cleanup@example.test", "", "",
+                "Cleanup", "Body", [cleanupPath], DateTimeOffset.UtcNow);
+            await store.SaveOutboxItemAsync(cleanupItem);
+            await store.CleanupAttachmentsAsync();
+            Check(File.Exists(cleanupPath));
+            await store.DeleteOutboxItemAsync(cleanupItem.Id);
+            File.Delete(cleanupPath);
+            Directory.Delete(cleanupDirectory);
+
+            var migrationPath = Path.Combine(AppPaths.DataDirectory, "outbox-migration.db");
+            var legacyStore = new SqliteMailStore(migrationPath);
+            await legacyStore.InitializeAsync();
+            var legacyAccount = new MailAccount { Id = Guid.NewGuid(), EmailAddress = "migration@example.test" };
+            await legacyStore.SaveAccountAsync(legacyAccount);
+            await using (var connection = new SqliteConnection($"Data Source={migrationPath}"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = "DROP TABLE Outbox;";
+                await command.ExecuteNonQueryAsync();
+            }
+            SqliteConnection.ClearAllPools();
+            var upgradedStore = new SqliteMailStore(migrationPath);
+            await upgradedStore.InitializeAsync();
+            var migrationItem = new MailOutboxItem(Guid.NewGuid(), legacyAccount.Id, "migration@example.test", "",
+                "", "Migration", "Body", [], DateTimeOffset.UtcNow);
+            await upgradedStore.SaveOutboxItemAsync(migrationItem);
+            Check((await upgradedStore.GetOutboxAsync()).Single().Id == migrationItem.Id);
+            await upgradedStore.DeleteOutboxItemAsync(migrationItem.Id);
+            Check((await upgradedStore.GetOutboxAsync()).Count == 0);
+
+            Console.WriteLine("Send saves drafts before and after SMTP errors, queues failures once and retries on demand.");
+        }
+        finally
+        {
+            AppSettings.Current.UseOutboxQueue = originalQueue;
+            AppSettings.Save();
+            foreach (var item in await store.GetOutboxAsync())
+                if (!initialOutboxIds.Contains(item.Id))
+                    await store.DeleteOutboxItemAsync(item.Id);
+            foreach (var draft in await store.GetDraftsAsync())
+                if (!initialDraftIds.Contains(draft.Id))
+                    await store.DeleteDraftAsync(draft.Id);
+        }
     }
 
     private static async Task CheckRecipientAutocompleteAsync(SqliteMailStore store, MailAccount account)
@@ -2024,6 +2217,13 @@ internal static class Program
         }
     }
 
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!condition())
+            await Task.Delay(20, timeout.Token);
+    }
+
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)
     {
         if (!success)
@@ -2156,6 +2356,13 @@ public class RecordingSender : DispatchProxy
     public string? LastTo { get; private set; }
     public string? LastCc { get; private set; }
     public string? LastBcc { get; private set; }
+    public string? LastSubject { get; private set; }
+    public string? LastBody { get; private set; }
+    public IReadOnlyList<string>? LastAttachments { get; private set; }
+    public string? LastHtmlBody { get; private set; }
+    public Exception? Failure { get; set; }
+    public bool Result { get; set; }
+    public Action? OnSend { get; set; }
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -2163,9 +2370,14 @@ public class RecordingSender : DispatchProxy
             throw new NotSupportedException(method?.Name);
         Calls++;
         LastTo = args![1] as string;
+        LastSubject = args[2] as string;
+        LastBody = args[3] as string;
+        LastAttachments = args[4] as IReadOnlyList<string>;
         LastCc = args[6] as string;
         LastBcc = args[7] as string;
-        return Task.FromResult(false);
+        LastHtmlBody = args[9] as string;
+        OnSend?.Invoke();
+        return Failure is null ? Task.FromResult(Result) : Task.FromException<bool>(Failure);
     }
 }
 
