@@ -626,6 +626,29 @@ public sealed partial class SqliteMailStore : IMailStore
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task MarkFolderMessagesReadAsync(long folderId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE Messages SET IsRead = 1 WHERE FolderId = $id AND IsRead = 0;";
+            update.Parameters.AddWithValue("$id", folderId);
+            await update.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var counts = connection.CreateCommand())
+        {
+            counts.Transaction = transaction;
+            counts.CommandText = "UPDATE Folders SET UnreadCount = 0 WHERE Id = $id;";
+            counts.Parameters.AddWithValue("$id", folderId);
+            await counts.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task DeleteMessagesForFolderAsync(long folderId, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);

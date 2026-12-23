@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly IAccountEditorService _accountEditor;
     private readonly IComposeService _composeService;
     private readonly ILogger<MainViewModel> _logger;
+    private readonly Func<string, string, Task<bool>> _confirm;
     private readonly DispatcherTimer _syncTimer;
     private readonly Dictionary<Guid, DateTimeOffset> _nextMailChecks = [];
     private readonly Dictionary<Guid, CancellationTokenSource> _idleWatchers = [];
@@ -69,7 +70,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IAccountEditorService accountEditor,
         IComposeService composeService,
         ILogger<MainViewModel> logger,
-        MicrosoftMailOAuth? microsoftOAuth = null)
+        MicrosoftMailOAuth? microsoftOAuth = null,
+        Func<string, string, Task<bool>>? confirm = null)
     {
         _store = store;
         _mailService = mailService;
@@ -78,6 +80,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _accountEditor = accountEditor;
         _composeService = composeService;
         _logger = logger;
+        _confirm = confirm ?? DesktopDialogs.ConfirmAsync;
 
         isDarkTheme = ThemeService.IsDark;
         compactList = AppSettings.Current.CompactList;
@@ -118,6 +121,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(RenameFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(MarkFolderReadCommand))]
+    [NotifyCanExecuteChangedFor(nameof(EmptyFolderCommand))]
     private SidebarItem? selectedSidebarItem;
 
     [ObservableProperty]
@@ -177,6 +183,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CreateFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(RenameFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(MarkFolderReadCommand))]
+    [NotifyCanExecuteChangedFor(nameof(EmptyFolderCommand))]
     private bool isSyncing;
 
     [ObservableProperty]
@@ -708,6 +717,126 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }, "FolderRenamed", name);
     }
 
+    private bool CanDeleteFolder() => !IsSyncing &&
+        SelectedSidebarItem is { Account.IsEnabled: true, Folder.Role: FolderRole.Other };
+
+    public bool IsSpecialFolderSelected =>
+        SelectedSidebarItem?.Folder?.Role is FolderRole.Trash or FolderRole.Junk;
+
+    public string EmptyFolderLabel => SelectedSidebarItem?.Folder?.Role switch
+    {
+        FolderRole.Trash => LocalizationService.Instance["EmptyTrash"],
+        FolderRole.Junk => LocalizationService.Instance["EmptyJunk"],
+        _ => string.Empty,
+    };
+
+    public bool IsFolderSelected => SelectedSidebarItem?.Folder is not null;
+
+    [RelayCommand(CanExecute = nameof(CanDeleteFolder))]
+    private async Task DeleteFolderAsync()
+    {
+        if (!CanDeleteFolder() || SelectedSidebarItem is not { Account: { } account, Folder: { } folder })
+            return;
+
+        var loc = LocalizationService.Instance;
+        var displayName = string.IsNullOrWhiteSpace(folder.DisplayName) ? folder.FullName : folder.DisplayName;
+        if (!await _confirm(loc.Format("DeleteFolderConfirm", displayName), loc["DeleteFolder"]))
+            return;
+
+        IsSyncing = true;
+        try
+        {
+            await _mailService.DeleteFolderAsync(account, folder);
+            await _store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+            SearchText = string.Empty;
+            _appliedSearch = null;
+            await ReloadSidebarAsync(selectUnified: true);
+            await LoadMessagesAsync();
+            StatusText = loc["FolderDeleted"];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to delete folder {Folder}", folder.FullName);
+            StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
+        }
+        finally
+        {
+            IsSyncing = false;
+            ScheduleIndexUpdate();
+        }
+    }
+
+    private bool CanMarkFolderRead() => !IsSyncing &&
+        SelectedSidebarItem is { Account.IsEnabled: true, Folder: not null };
+
+    [RelayCommand(CanExecute = nameof(CanMarkFolderRead))]
+    private async Task MarkFolderReadAsync()
+    {
+        if (!CanMarkFolderRead() || SelectedSidebarItem is not { Account: { } account, Folder: { } folder })
+            return;
+
+        IsSyncing = true;
+        var loc = LocalizationService.Instance;
+        try
+        {
+            await _mailService.MarkFolderReadAsync(account, folder);
+            await _store.MarkFolderMessagesReadAsync(folder.Id);
+            await ReloadSidebarAsync(selectUnified: false, selectFolderId: folder.Id);
+            await LoadMessagesAsync(preserveSelection: true);
+            StatusText = loc.Format("FolderMarkedRead", loc.GetFolderLabel(folder));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to mark folder {Folder} as read", folder.FullName);
+            StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
+        }
+        finally
+        {
+            IsSyncing = false;
+            ScheduleIndexUpdate();
+        }
+    }
+
+    private bool CanEmptyFolder() => !IsSyncing &&
+        SelectedSidebarItem is { Account.IsEnabled: true, Folder.Role: FolderRole.Trash or FolderRole.Junk };
+
+    [RelayCommand(CanExecute = nameof(CanEmptyFolder))]
+    private async Task EmptyFolderAsync()
+    {
+        if (!CanEmptyFolder() || SelectedSidebarItem is not { Account: { } account, Folder: { } folder })
+            return;
+
+        var loc = LocalizationService.Instance;
+        var isJunk = folder.Role == FolderRole.Junk;
+        if (!await _confirm(
+                loc[isJunk ? "EmptyJunkConfirm" : "EmptyTrashConfirm"],
+                loc[isJunk ? "EmptyJunk" : "EmptyTrash"]))
+        {
+            return;
+        }
+
+        IsSyncing = true;
+        try
+        {
+            await _mailService.EmptyFolderAsync(account, folder);
+            await _store.DeleteMessagesForFolderAsync(folder.Id);
+            await _store.RefreshFolderCountsAsync(folder.Id);
+            await ReloadSidebarAsync(selectUnified: false, selectFolderId: folder.Id);
+            await LoadMessagesAsync();
+            StatusText = loc.Format("FolderEmptied", loc.GetFolderLabel(folder));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to empty folder {Folder}", folder.FullName);
+            StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
+        }
+        finally
+        {
+            IsSyncing = false;
+            ScheduleIndexUpdate();
+        }
+    }
+
     private async Task ChangeFolderAsync(Func<Task<long>> change, string successKey, string name)
     {
         if (IsSyncing)
@@ -1127,6 +1256,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedSidebarItemChanged(SidebarItem? value)
     {
+        OnPropertyChanged(nameof(IsSpecialFolderSelected));
+        OnPropertyChanged(nameof(EmptyFolderLabel));
+        OnPropertyChanged(nameof(IsFolderSelected));
         if (_suppressSelection || value is not { IsSelectable: true })
         {
             return;

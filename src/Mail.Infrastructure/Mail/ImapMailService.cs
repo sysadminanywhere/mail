@@ -91,6 +91,81 @@ public sealed class ImapMailService : IMailService
             serverFolder.Name, separator, cancellationToken);
     }
 
+    public async Task DeleteFolderAsync(MailAccount account, MailFolder folder,
+        CancellationToken cancellationToken = default)
+    {
+        if (folder.AccountId != account.Id || folder.Role != FolderRole.Other)
+        {
+            throw new InvalidOperationException("Select a regular folder in this account.");
+        }
+
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        var serverFolder = client.GetFolder(folder.FullName);
+        if (DetectRole(serverFolder) != FolderRole.Other)
+        {
+            throw new InvalidOperationException("The server marks this folder as a special folder.");
+        }
+
+        await serverFolder.DeleteAsync(cancellationToken);
+    }
+
+    public async Task MarkFolderReadAsync(MailAccount account, MailFolder folder,
+        CancellationToken cancellationToken = default)
+    {
+        if (folder.AccountId != account.Id)
+        {
+            throw new InvalidOperationException("Select a folder in this account.");
+        }
+
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        var serverFolder = client.GetFolder(folder.FullName);
+        await serverFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
+        try
+        {
+            EnsureCurrentUidValidity(folder, serverFolder);
+            var uids = await serverFolder.SearchAsync(SearchQuery.NotSeen, cancellationToken);
+            if (uids.Count > 0)
+            {
+                await serverFolder.AddFlagsAsync(uids, MessageFlags.Seen, silent: true, cancellationToken);
+            }
+        }
+        finally
+        {
+            await serverFolder.CloseAsync(expunge: false, cancellationToken);
+        }
+    }
+
+    public async Task EmptyFolderAsync(MailAccount account, MailFolder folder,
+        CancellationToken cancellationToken = default)
+    {
+        if (folder.AccountId != account.Id || folder.Role is not (FolderRole.Trash or FolderRole.Junk))
+        {
+            throw new InvalidOperationException("Only Trash and Junk folders can be emptied.");
+        }
+
+        using var client = await ConnectImapAsync(account, cancellationToken);
+        var serverFolder = client.GetFolder(folder.FullName);
+        if (DetectRole(serverFolder) is not (FolderRole.Trash or FolderRole.Junk))
+        {
+            throw new InvalidOperationException("The server does not mark this folder as Trash or Junk.");
+        }
+
+        await serverFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
+        try
+        {
+            var uids = await serverFolder.SearchAsync(SearchQuery.All, cancellationToken);
+            if (uids.Count > 0)
+            {
+                await serverFolder.AddFlagsAsync(uids, MessageFlags.Deleted, silent: true, cancellationToken);
+                await serverFolder.ExpungeAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            await serverFolder.CloseAsync(expunge: false, cancellationToken);
+        }
+    }
+
     private static void ValidateFolderName(string name, char separator)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl) ||

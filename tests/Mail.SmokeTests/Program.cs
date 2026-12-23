@@ -170,6 +170,7 @@ internal static class Program
         CheckRecoveryAsync(store, account).GetAwaiter().GetResult();
         CheckSendOutcomeAsync(store, account).GetAwaiter().GetResult();
         CheckRecipientAutocompleteAsync(store, account).GetAwaiter().GetResult();
+        CheckFolderManagementAsync(store).GetAwaiter().GetResult();
         CheckStartTls(store).GetAwaiter().GetResult();
         CheckImapConversationBackfillAsync(store, account).GetAwaiter().GetResult();
         CheckImapIncrementalSyncAsync(store, account).GetAwaiter().GetResult();
@@ -729,6 +730,203 @@ internal static class Program
         }
 
         Console.WriteLine("Recipient autocomplete validates addresses, uses cached From/To/Cc and send history.");
+    }
+
+    private static async Task CheckFolderManagementAsync(SqliteMailStore store)
+    {
+        var loc = LocalizationService.Instance;
+        var foldersAccount = new MailAccount { Id = Guid.NewGuid(), EmailAddress = "folders@example.test" };
+        await store.SaveAccountAsync(foldersAccount);
+        try
+        {
+            var projects = new MailFolder
+            {
+                AccountId = foldersAccount.Id, FullName = "Projects", DisplayName = "Projects", Role = FolderRole.Other,
+            };
+            projects.Id = await store.SaveFolderAsync(projects);
+            var trash = new MailFolder
+            {
+                AccountId = foldersAccount.Id, FullName = "Trash", DisplayName = "Trash", Role = FolderRole.Trash,
+            };
+            trash.Id = await store.SaveFolderAsync(trash);
+            var junk = new MailFolder
+            {
+                AccountId = foldersAccount.Id, FullName = "Junk", DisplayName = "Junk", Role = FolderRole.Junk,
+            };
+            junk.Id = await store.SaveFolderAsync(junk);
+
+            var projectUnread = await store.UpsertMessageAsync(new MessageSummary
+            {
+                AccountId = foldersAccount.Id, FolderId = projects.Id, Uid = 1, Subject = "Unread project",
+            });
+            var projectFlagged = await store.UpsertMessageAsync(new MessageSummary
+            {
+                AccountId = foldersAccount.Id, FolderId = projects.Id, Uid = 2, Subject = "Flagged project",
+                IsRead = true, IsFlagged = true,
+            });
+            await store.SaveBodyAsync(new MessageBody { MessageId = projectUnread, Text = "Keep cached body" });
+            var trashFirst = await store.UpsertMessageAsync(new MessageSummary
+            {
+                AccountId = foldersAccount.Id, FolderId = trash.Id, Uid = 1, Subject = "Trash one",
+            });
+            var trashSecond = await store.UpsertMessageAsync(new MessageSummary
+            {
+                AccountId = foldersAccount.Id, FolderId = trash.Id, Uid = 2, Subject = "Trash two",
+            });
+            await store.SaveBodyAsync(new MessageBody { MessageId = trashFirst, Text = "Deleted with trash" });
+            await store.SaveBodyAsync(new MessageBody { MessageId = trashSecond, Text = "Deleted with trash too" });
+            var junkMessage = await store.UpsertMessageAsync(new MessageSummary
+            {
+                AccountId = foldersAccount.Id, FolderId = junk.Id, Uid = 1, Subject = "Junk one",
+            });
+            await store.SaveBodyAsync(new MessageBody { MessageId = junkMessage, Text = "Deleted with junk" });
+            await store.RefreshFolderCountsAsync(projects.Id);
+            await store.RefreshFolderCountsAsync(trash.Id);
+            await store.RefreshFolderCountsAsync(junk.Id);
+            Check((await store.GetFolderAsync(projects.Id)) is { UnreadCount: 1, TotalCount: 2 });
+            Check((await store.GetFolderAsync(trash.Id)) is { UnreadCount: 2, TotalCount: 2 });
+            Check((await store.GetFolderAsync(junk.Id)) is { UnreadCount: 1, TotalCount: 1 });
+
+            var folderService = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
+            foreach (var (operation, forbiddenFolder) in new (Func<Task>, MailFolder)[]
+                     {
+                         (() => folderService.DeleteFolderAsync(foldersAccount, trash), trash),
+                         (() => folderService.DeleteFolderAsync(
+                             new MailAccount { Id = Guid.NewGuid() }, projects), projects),
+                         (() => folderService.EmptyFolderAsync(foldersAccount, projects), projects),
+                         (() => folderService.MarkFolderReadAsync(
+                             new MailAccount { Id = Guid.NewGuid() }, projects), projects),
+                     })
+            {
+                var rejected = false;
+                try
+                {
+                    await operation();
+                }
+                catch (InvalidOperationException)
+                {
+                    rejected = true;
+                }
+                Check(rejected && forbiddenFolder.Id != 0);
+            }
+
+            var service = DispatchProxy.Create<IMailService, FolderProbe>();
+            var probe = (FolderProbe)service;
+            var confirmations = new List<(string Message, string Title)>();
+            var confirmResult = false;
+            using var vm = new MainViewModel(store, service, new Credentials(), null!, null!,
+                NullLogger<MainViewModel>.Instance,
+                confirm: (message, title) =>
+                {
+                    confirmations.Add((message, title));
+                    return Task.FromResult(confirmResult);
+                });
+            var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var load = typeof(MainViewModel).GetMethod("LoadMessagesAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            async Task SelectAsync(MailFolder folder)
+            {
+                await (Task)reload.Invoke(vm, new object?[] { false, folder.Id, null })!;
+                await (Task)load.Invoke(vm, new object?[] { false, null })!;
+            }
+
+            await SelectAsync(projects);
+            Check(vm.SelectedSidebarItem?.Folder?.Id == projects.Id);
+            Check(vm.IsFolderSelected && !vm.IsSpecialFolderSelected && vm.EmptyFolderLabel.Length == 0);
+            Check(vm.DeleteFolderCommand.CanExecute(null) && vm.MarkFolderReadCommand.CanExecute(null) &&
+                !vm.EmptyFolderCommand.CanExecute(null));
+            Check(vm.Messages.Count == 2 && vm.Messages.Any(row => row.IsUnread));
+
+            vm.SelectedSidebarItem = SidebarItem.CreateFolder(foldersAccount, trash);
+            Check(!vm.DeleteFolderCommand.CanExecute(null) && vm.EmptyFolderCommand.CanExecute(null) &&
+                vm.MarkFolderReadCommand.CanExecute(null) && vm.IsSpecialFolderSelected &&
+                vm.EmptyFolderLabel == loc["EmptyTrash"]);
+            vm.SelectedSidebarItem = SidebarItem.CreateFolder(foldersAccount, junk);
+            Check(vm.EmptyFolderLabel == loc["EmptyJunk"]);
+            vm.SelectedSidebarItem = SidebarItem.CreateUnified(0);
+            Check(!vm.DeleteFolderCommand.CanExecute(null) && !vm.MarkFolderReadCommand.CanExecute(null) &&
+                !vm.EmptyFolderCommand.CanExecute(null) && !vm.IsFolderSelected && !vm.IsSpecialFolderSelected);
+            vm.IsSyncing = true;
+            Check(!vm.DeleteFolderCommand.CanExecute(null) && !vm.MarkFolderReadCommand.CanExecute(null) &&
+                !vm.EmptyFolderCommand.CanExecute(null));
+            vm.IsSyncing = false;
+
+            await SelectAsync(projects);
+            probe.ThrowOn = nameof(IMailService.MarkFolderReadAsync);
+            await vm.MarkFolderReadCommand.ExecuteAsync(null);
+            Check(vm.StatusText.StartsWith(loc["ErrorTitle"], StringComparison.Ordinal) &&
+                (await store.GetFolderAsync(projects.Id)) is { UnreadCount: 1 } &&
+                await store.GetMessageAsync(projectUnread) is { IsRead: false });
+            probe.ThrowOn = null;
+            await vm.MarkFolderReadCommand.ExecuteAsync(null);
+            Check(probe.Calls.Last() is { Method: nameof(IMailService.MarkFolderReadAsync) } markReadCall &&
+                markReadCall.Folder.Id == projects.Id);
+            Check((await store.GetFolderAsync(projects.Id)) is { UnreadCount: 0, TotalCount: 2 });
+            Check(await store.GetMessageAsync(projectUnread) is { IsRead: true, IsFlagged: false });
+            Check(await store.GetMessageAsync(projectFlagged) is { IsRead: true, IsFlagged: true });
+            Check(await store.GetBodyAsync(projectUnread) is { Text: "Keep cached body" });
+            Check(vm.Messages.Count == 2 && vm.Messages.All(row => !row.IsUnread));
+            Check(vm.SidebarItems.Single(item => item.Folder?.Id == projects.Id).Unread == 0);
+            Check(vm.StatusText == loc.Format("FolderMarkedRead", "Projects"));
+
+            await SelectAsync(trash);
+            confirmResult = false;
+            await vm.EmptyFolderCommand.ExecuteAsync(null);
+            Check(confirmations.Last() == (loc["EmptyTrashConfirm"], loc["EmptyTrash"]) &&
+                !probe.Calls.Any(call => call.Method == nameof(IMailService.EmptyFolderAsync)) &&
+                await store.GetMessageAsync(trashFirst) is not null);
+            confirmResult = true;
+            await vm.EmptyFolderCommand.ExecuteAsync(null);
+            Check(probe.Calls.Last() is { Method: nameof(IMailService.EmptyFolderAsync) } trashCall &&
+                trashCall.Folder.Id == trash.Id);
+            Check(await store.GetMessageAsync(trashFirst) is null && await store.GetMessageAsync(trashSecond) is null);
+            Check(await store.GetBodyAsync(trashFirst) is null && await store.GetBodyAsync(trashSecond) is null);
+            Check((await store.GetFolderAsync(trash.Id)) is { UnreadCount: 0, TotalCount: 0 });
+            Check(vm.Messages.Count == 0 && vm.StatusText == loc.Format("FolderEmptied", "Trash"));
+
+            await SelectAsync(junk);
+            confirmResult = false;
+            await vm.EmptyFolderCommand.ExecuteAsync(null);
+            Check(confirmations.Last() == (loc["EmptyJunkConfirm"], loc["EmptyJunk"]));
+            confirmResult = true;
+            await vm.EmptyFolderCommand.ExecuteAsync(null);
+            Check(probe.Calls.Last() is { Method: nameof(IMailService.EmptyFolderAsync) } junkCall &&
+                junkCall.Folder.Id == junk.Id &&
+                await store.GetMessageAsync(junkMessage) is null &&
+                (await store.GetFolderAsync(junk.Id)) is { UnreadCount: 0, TotalCount: 0 } &&
+                vm.StatusText == loc.Format("FolderEmptied", "Junk"));
+
+            await SelectAsync(projects);
+            confirmResult = false;
+            await vm.DeleteFolderCommand.ExecuteAsync(null);
+            Check(confirmations.Last() == (loc.Format("DeleteFolderConfirm", "Projects"), loc["DeleteFolder"]) &&
+                !probe.Calls.Any(call => call.Method == nameof(IMailService.DeleteFolderAsync)) &&
+                await store.GetFolderAsync(projects.Id) is not null);
+            probe.ThrowOn = nameof(IMailService.DeleteFolderAsync);
+            confirmResult = true;
+            await vm.DeleteFolderCommand.ExecuteAsync(null);
+            Check(vm.StatusText.StartsWith(loc["ErrorTitle"], StringComparison.Ordinal) &&
+                await store.GetFolderAsync(projects.Id) is not null);
+            probe.ThrowOn = null;
+            await vm.DeleteFolderCommand.ExecuteAsync(null);
+            Check(probe.Calls.Last() is { Method: nameof(IMailService.DeleteFolderAsync) } deleteCall &&
+                deleteCall.Folder.Id == projects.Id);
+            Check(await store.GetFolderAsync(projects.Id) is null &&
+                await store.GetMessageAsync(projectUnread) is null &&
+                await store.GetMessageAsync(projectFlagged) is null &&
+                await store.GetAccountAsync(foldersAccount.Id) is not null);
+            Check(vm.SelectedSidebarItem?.IsUnified == true && vm.IsFolderSelected == false);
+            Check(vm.SidebarItems.All(item => item.Folder?.Id != projects.Id));
+            Check(vm.StatusText == loc["FolderDeleted"]);
+        }
+        finally
+        {
+            await store.DeleteAccountAsync(foldersAccount.Id);
+        }
+
+        Console.WriteLine("Folder management deletes folders, marks folders read and empties Trash/Junk with confirmation.");
     }
 
     private static async Task CheckStartTls(SqliteMailStore store)
@@ -1699,6 +1897,28 @@ public class BodyProbe : DispatchProxy
         FetchCount++;
         var message = (MessageSummary)args![2]!;
         return Task.FromResult(new MessageBody { MessageId = message.Id, Text = "Refreshed body" });
+    }
+}
+
+public class FolderProbe : DispatchProxy
+{
+    public List<(string Method, MailFolder Folder)> Calls { get; } = [];
+    public string? ThrowOn { get; set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name is not (nameof(IMailService.DeleteFolderAsync)
+            or nameof(IMailService.MarkFolderReadAsync)
+            or nameof(IMailService.EmptyFolderAsync)))
+        {
+            throw new NotSupportedException(method?.Name);
+        }
+
+        var folder = (MailFolder)args![1]!;
+        Calls.Add((method.Name, folder));
+        return ThrowOn == method.Name
+            ? Task.FromException(new IOException("Simulated folder operation failure"))
+            : Task.CompletedTask;
     }
 }
 

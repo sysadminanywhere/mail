@@ -292,4 +292,14 @@ Subject: {2}</value></data>
   <data name="CheckMailInterval" xml:space="preserve"><value>Mail check interval in minutes</value></data>
   <data name="CheckMailMinutes" xml:space="preserve"><value>min</value></data>
   <data name="UseImapIdle" xml:space="preserve"><value>Allow immediate server notifications (IMAP IDLE)</value></data>
+  <data name="DeleteFolder" xml:space="preserve"><value>Delete folder</value></data>
+  <data name="DeleteFolderConfirm" xml:space="preserve"><value>Delete folder "{0}" and its messages? This cannot be undone.</value></data>
+  <data name="FolderDeleted" xml:space="preserve"><value>Folder deleted.</value></data>
+  <data name="MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
+  <data name="FolderMarkedRead" xml:space="preserve"><value>All messages in {0} are marked as read.</value></data>
+  <data name="EmptyTrash" xml:space="preserve"><value>Empty trash</value></data>
+  <data name="EmptyTrashConfirm" xml:space="preserve"><value>Permanently delete all messages in Trash?</value></data>
+  <data name="EmptyJunk" xml:space="preserve"><value>Empty spam</value></data>
+  <data name="EmptyJunkConfirm" xml:space="preserve"><value>Permanently delete all messages in Spam?</value></data>
+  <data name="FolderEmptied" xml:space="preserve"><value>All messages were deleted from {0}.</value></data>
 </root>

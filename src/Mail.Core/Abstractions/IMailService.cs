@@ -6,6 +6,9 @@ public interface IMailService
 {
     Task<long> CreateFolderAsync(MailAccount account, string name, CancellationToken cancellationToken = default);
     Task RenameFolderAsync(MailAccount account, MailFolder folder, string name, CancellationToken cancellationToken = default);
+    Task DeleteFolderAsync(MailAccount account, MailFolder folder, CancellationToken cancellationToken = default);
+    Task MarkFolderReadAsync(MailAccount account, MailFolder folder, CancellationToken cancellationToken = default);
+    Task EmptyFolderAsync(MailAccount account, MailFolder folder, CancellationToken cancellationToken = default);
 
     Task<MailConnectionTestResult> TestAccountAsync(
         MailAccount account,

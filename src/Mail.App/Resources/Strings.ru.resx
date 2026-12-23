@@ -292,4 +292,14 @@
   <data name="CheckMailInterval" xml:space="preserve"><value>Интервал проверки почты в минутах</value></data>
   <data name="CheckMailMinutes" xml:space="preserve"><value>мин</value></data>
   <data name="UseImapIdle" xml:space="preserve"><value>Получать уведомления сервера сразу (IMAP IDLE)</value></data>
+  <data name="DeleteFolder" xml:space="preserve"><value>Удалить папку</value></data>
+  <data name="DeleteFolderConfirm" xml:space="preserve"><value>Удалить папку «{0}» вместе с письмами? Это действие нельзя отменить.</value></data>
+  <data name="FolderDeleted" xml:space="preserve"><value>Папка удалена.</value></data>
+  <data name="MarkAllRead" xml:space="preserve"><value>Отметить всё прочитанным</value></data>
+  <data name="FolderMarkedRead" xml:space="preserve"><value>Все письма в папке «{0}» отмечены как прочитанные.</value></data>
+  <data name="EmptyTrash" xml:space="preserve"><value>Очистить корзину</value></data>
+  <data name="EmptyTrashConfirm" xml:space="preserve"><value>Удалить все письма из корзины без возможности восстановления?</value></data>
+  <data name="EmptyJunk" xml:space="preserve"><value>Очистить спам</value></data>
+  <data name="EmptyJunkConfirm" xml:space="preserve"><value>Удалить все письма из спама без возможности восстановления?</value></data>
+  <data name="FolderEmptied" xml:space="preserve"><value>Все письма из папки «{0}» удалены.</value></data>
 </root>

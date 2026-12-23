@@ -52,6 +52,8 @@ public interface IMailStore
 
     Task RefreshFolderCountsAsync(long folderId, CancellationToken cancellationToken = default);
 
+    Task MarkFolderMessagesReadAsync(long folderId, CancellationToken cancellationToken = default);
+
     Task DeleteMessagesForFolderAsync(long folderId, CancellationToken cancellationToken = default);
 
     Task DeleteCachedFoldersAsync(Guid accountId, IReadOnlyList<long> folderIds,

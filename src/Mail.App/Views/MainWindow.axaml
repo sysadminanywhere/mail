@@ -187,6 +187,14 @@
                         <Button Classes="quiet folderAction" AutomationProperties.Name="{loc:Loc RenameFolder}" Command="{Binding RenameFolderCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc RenameFolder}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Edit}" />
                         </Button>
+                        <Button Classes="quiet folderAction" AutomationProperties.Name="{loc:Loc DeleteFolder}" Command="{Binding DeleteFolderCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc DeleteFolder}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Trash}" />
+                        </Button>
+                        <Button Classes="quiet folderAction" IsVisible="{Binding IsSpecialFolderSelected}"
+                                AutomationProperties.Name="{Binding EmptyFolderLabel}" Command="{Binding EmptyFolderCommand}"
+                                Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{Binding EmptyFolderLabel}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Close}" />
+                        </Button>
                     </StackPanel>
                     <TextBlock VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc Accounts}" />
                 </DockPanel>
@@ -228,6 +236,8 @@
                                     IsVisible="{Binding !IsSelecting}" IsEnabled="{Binding HasMessages}" Content="{loc:Loc Select}" ToolTip.Tip="{loc:Loc BatchHint}" />
                             <Button DockPanel.Dock="Right" Classes="quiet" Padding="6,3" Command="{Binding EndSelectionCommand}"
                                     IsVisible="{Binding IsSelecting}" Content="{loc:Loc Cancel}" />
+                            <Button DockPanel.Dock="Right" Classes="quiet" Padding="6,3" Margin="0,0,4,0" Command="{Binding MarkFolderReadCommand}"
+                                    IsVisible="{Binding IsFolderSelected}" Content="{loc:Loc MarkAllRead}" ToolTip.Tip="{loc:Loc MarkAllRead}" />
                             <TextBlock FontSize="21" FontWeight="SemiBold" Text="{Binding FolderTitle}" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                         <WrapPanel Margin="0,6,0,0" IsVisible="{Binding IsSelecting}" IsEnabled="{Binding !ChangingSelection}">
