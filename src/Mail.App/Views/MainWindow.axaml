@@ -470,7 +470,11 @@
                                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" Width="12" Height="12" />
                                                         <StackPanel Margin="7,0,0,0" VerticalAlignment="Center">
                                                             <TextBlock MaxWidth="220" FontSize="12" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" />
-                                                            <TextBlock FontSize="10" Foreground="{DynamicResource MailMuted}" Text="{Binding SizeText}" />
+                                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                <TextBlock FontSize="10" Foreground="{DynamicResource MailMuted}" Text="{Binding SizeText}" />
+                                                                <TextBlock FontSize="10" Foreground="{DynamicResource MailMuted}" Text="·" />
+                                                                <TextBlock FontSize="10" Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" />
+                                                            </StackPanel>
                                                         </StackPanel>
                                                         <Button Width="24" Height="24" Margin="6,0,0,0" Padding="0" IsVisible="{Binding CanPreview}"
                                                                 Command="{Binding DataContext.PreviewAttachmentCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"

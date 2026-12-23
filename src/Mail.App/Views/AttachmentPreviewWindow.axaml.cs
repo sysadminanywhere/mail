@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Mail.App.Localization;
 using Mail.App.Services;
+using Mail.App.ViewModels;
 
 namespace Mail.App.Views;
 
@@ -22,15 +23,54 @@ public partial class AttachmentPreviewWindow : Window
     {
         _file = file;
         Title = name;
-        Opened += async (_, _) => await LoadPageAsync(0);
-        Viewport.SizeChanged += (_, _) => ResizePicture();
+        if (AttachmentPreview.SupportsText(name))
+        {
+            Tools.IsVisible = false;
+            Opened += async (_, _) => await LoadTextAsync();
+        }
+        else
+        {
+            Opened += async (_, _) => await LoadPageAsync(0);
+            Viewport.SizeChanged += (_, _) => ResizePicture();
+        }
+
         Closed += (_, _) =>
         {
             _closed = true;
             Picture.Source = null;
+            TextPreview.Text = string.Empty;
             _bitmap?.Dispose();
             _bitmap = null;
         };
+    }
+
+    private async Task LoadTextAsync()
+    {
+        if (_closed) return;
+        Status.IsVisible = true;
+        Status.Text = LocalizationService.Instance["PreviewLoading"];
+        TextPreview.IsVisible = false;
+        try
+        {
+            var name = Title!;
+            var result = await Task.Run(() => AttachmentPreview.ReadText(_file, name));
+            if (_closed) return;
+            if (result.Truncated)
+            {
+                Notice.Text = LocalizationService.Instance.Format(
+                    "PreviewTruncated", FileSizeFormatter.Format(AttachmentPreview.MaxTextPreviewBytes));
+                Notice.IsVisible = true;
+            }
+
+            TextPreview.Text = result.Text;
+            TextPreview.IsVisible = true;
+            Status.IsVisible = false;
+        }
+        catch (Exception)
+        {
+            if (!_closed)
+                Status.Text = LocalizationService.Instance["PreviewFailed"];
+        }
     }
 
     private async Task LoadPageAsync(int page)

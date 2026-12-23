@@ -465,6 +465,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             await WriteAttachmentAsync(message, item.Attachment, filePath, overwrite: true);
+            await UpdateAttachmentSizeAsync(message, item.Attachment, new FileInfo(filePath).Length);
             StatusText = $"{LocalizationService.Instance["AttachmentSaved"]}: {filePath}";
         }
         catch (Exception ex)
@@ -498,6 +499,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var name = Path.GetFileName(attachment.FileName);
                 var destination = GetUnusedAttachmentPath(folderPath, name);
                 await WriteAttachmentAsync(message, attachment, destination, overwrite: false);
+                await UpdateAttachmentSizeAsync(message, attachment, new FileInfo(destination).Length);
                 saved++;
             }
             catch (Exception ex)
@@ -538,13 +540,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await WriteAttachmentAsync(message, attachment, path, overwrite: false);
         attachment.LocalPath = path;
         attachment.Size = new FileInfo(path).Length;
+        RefreshAttachmentItems(attachment);
+        await PersistAttachmentAsync(message, attachment);
+        StatusText = LocalizationService.Instance["AttachmentDownloaded"];
+        return path;
+    }
+
+    private void RefreshAttachmentItems(MailAttachment attachment)
+    {
         foreach (var attachmentItem in Attachments.Where(candidate => ReferenceEquals(candidate.Attachment, attachment)))
         {
             attachmentItem.Refresh();
         }
+    }
+
+    private async Task UpdateAttachmentSizeAsync(MessageListItem message, MailAttachment attachment, long size)
+    {
+        if (attachment.Size == size)
+        {
+            return;
+        }
+
+        attachment.Size = size;
+        RefreshAttachmentItems(attachment);
         await PersistAttachmentAsync(message, attachment);
-        StatusText = LocalizationService.Instance["AttachmentDownloaded"];
-        return path;
     }
 
     private async Task PersistAttachmentAsync(MessageListItem message, MailAttachment attachment)
@@ -2280,6 +2299,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task ReloadForLanguageAsync()
     {
+        foreach (var attachment in Attachments)
+        {
+            attachment.Refresh();
+        }
+
         var current = SelectedSidebarItem;
         await ReloadSidebarAsync(current?.IsUnified == true, current?.Folder?.Id);
         await LoadMessagesAsync(preserveSelection: true);

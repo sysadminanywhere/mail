@@ -188,6 +188,7 @@
   <data name="PreviewAttachment" xml:space="preserve"><value>Предпросмотр вложения</value></data>
   <data name="PreviewFailed" xml:space="preserve"><value>Не удалось показать файл.</value></data>
   <data name="PreviewLoading" xml:space="preserve"><value>Загрузка…</value></data>
+  <data name="PreviewTruncated" xml:space="preserve"><value>Показаны первые {0} файла. Скачайте или откройте его, чтобы увидеть остальное.</value></data>
   <data name="PreviewNext" xml:space="preserve"><value>Следующая страница</value></data>
   <data name="PreviewPrevious" xml:space="preserve"><value>Предыдущая страница</value></data>
   <data name="PreviewFit" xml:space="preserve"><value>Вписать</value></data>
@@ -198,6 +199,8 @@
   <data name="RemoveAttachment" xml:space="preserve"><value>Убрать</value></data>
   <data name="DownloadingAttachment" xml:space="preserve"><value>Загрузка вложения…</value></data>
   <data name="AttachmentDownloaded" xml:space="preserve"><value>Вложение загружено.</value></data>
+  <data name="AttachmentStatusDownloaded" xml:space="preserve"><value>Загружено</value></data>
+  <data name="AttachmentStatusInCloud" xml:space="preserve"><value>В облаке</value></data>
   <data name="AttachmentSaved" xml:space="preserve"><value>Сохранено</value></data>
   <data name="SaveAllAttachments" xml:space="preserve"><value>Сохранить все вложения</value></data>
   <data name="AllAttachmentsSaved" xml:space="preserve"><value>Сохранено вложений: {0}. Папка: {1}</value></data>

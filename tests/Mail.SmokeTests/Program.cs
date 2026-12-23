@@ -395,7 +395,33 @@ internal static class Program
             throw new Exception("Invalid image was accepted.");
         }
         catch (InvalidDataException) { }
-        Console.WriteLine("Image and multipage PDF preview passed.");
+
+        var textExtensions = new[] { ".txt", ".csv", ".json", ".xml", ".md", ".log", ".eml" };
+        Check(textExtensions.All(extension =>
+            AttachmentPreview.Supports("file" + extension) &&
+            AttachmentPreview.SupportsText("FILE" + extension.ToUpperInvariant())));
+        Check(!AttachmentPreview.Supports("page.html") && !AttachmentPreview.SupportsText("page.html"));
+        var text = Path.Combine(directory, "preview.txt");
+        File.WriteAllText(text, "Привет, <b>plain</b>", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var utf8 = AttachmentPreview.ReadText(text, "preview.txt");
+        Check(!utf8.Truncated && utf8.Text == "Привет, <b>plain</b>");
+        File.WriteAllBytes(text, [0x41, 0x20, 0xFF, 0x42]);
+        Check(AttachmentPreview.ReadText(text, "preview.txt").Text == "A \u00FFB");
+        File.WriteAllBytes(text, [0x41, 0x00, 0x0A, 0x42]);
+        Check(AttachmentPreview.ReadText(text, "preview.txt").Text == "A\uFFFD\nB");
+        File.WriteAllBytes(text, [0x61, 0x62, 0x63, 0xD0, 0x96, 0x64]);
+        var limited = AttachmentPreview.ReadText(text, "preview.txt", maxBytes: 4);
+        Check(limited.Truncated && limited.Text == "abc");
+        var textMessage = Path.Combine(directory, "preview.eml");
+        File.WriteAllText(textMessage, "Subject: <script>alert(1)</script>\r\n\r\nBody");
+        Check(AttachmentPreview.ReadText(textMessage, "preview.eml").Text.Contains("<script>alert(1)</script>"));
+        try
+        {
+            AttachmentPreview.Render(text, "preview.txt", 0);
+            throw new Exception("Text file was rendered as an image.");
+        }
+        catch (NotSupportedException) { }
+        Console.WriteLine("Image, multipage PDF and safe text attachment previews passed.");
     }
 
     private static async Task CheckBodySearch(SqliteMailStore store, MailAccount account, MailFolder inbox)
@@ -1785,6 +1811,13 @@ internal static class Program
         var sync = DispatchProxy.Create<IMailService, BodyProbe>();
         var probe = (BodyProbe)(object)sync;
         using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
+        var loc = LocalizationService.Instance;
+        var display = new AttachmentItem(attachment);
+        var changes = new List<string?>();
+        display.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+        vm.Attachments.Add(display);
+        Check(!display.IsCached && display.StatusText == loc["AttachmentStatusInCloud"] &&
+              display.SizeText == "0 B");
         var ensure = typeof(MainViewModel).GetMethod("EnsureAttachmentCachedAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         var item = new MessageListItem(summary, account, folder, false);
@@ -1792,6 +1825,11 @@ internal static class Program
         Check(probe.Downloads == 1 && File.Exists(path) && await File.ReadAllTextAsync(path) == "attachment bytes");
         var stored = (await store.GetBodyAsync(summary.Id))!.Attachments.Single();
         Check(stored.LocalPath == path && stored.Size == "attachment bytes".Length && attachment.LocalPath == path);
+        Check(display.IsCached && display.StatusText == loc["AttachmentStatusDownloaded"] &&
+              display.SizeText == "16 B" &&
+              changes.Contains(nameof(AttachmentItem.SizeText)) &&
+              changes.Contains(nameof(AttachmentItem.IsCached)) &&
+              changes.Contains(nameof(AttachmentItem.StatusText)));
 
         var again = await (Task<string>)ensure.Invoke(vm, [item, attachment])!;
         Check(probe.Downloads == 1 && again == path);

@@ -188,6 +188,7 @@ Subject: {2}</value></data>
   <data name="PreviewAttachment" xml:space="preserve"><value>Preview attachment</value></data>
   <data name="PreviewFailed" xml:space="preserve"><value>Could not preview this file.</value></data>
   <data name="PreviewLoading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="PreviewTruncated" xml:space="preserve"><value>Showing the first {0} of the file. Download or open it to see the rest.</value></data>
   <data name="PreviewNext" xml:space="preserve"><value>Next page</value></data>
   <data name="PreviewPrevious" xml:space="preserve"><value>Previous page</value></data>
   <data name="PreviewFit" xml:space="preserve"><value>Fit</value></data>
@@ -198,6 +199,8 @@ Subject: {2}</value></data>
   <data name="RemoveAttachment" xml:space="preserve"><value>Remove</value></data>
   <data name="DownloadingAttachment" xml:space="preserve"><value>Downloading attachment…</value></data>
   <data name="AttachmentDownloaded" xml:space="preserve"><value>Attachment downloaded.</value></data>
+  <data name="AttachmentStatusDownloaded" xml:space="preserve"><value>Downloaded</value></data>
+  <data name="AttachmentStatusInCloud" xml:space="preserve"><value>In cloud</value></data>
   <data name="AttachmentSaved" xml:space="preserve"><value>Saved</value></data>
   <data name="SaveAllAttachments" xml:space="preserve"><value>Save all attachments</value></data>
   <data name="AllAttachmentsSaved" xml:space="preserve"><value>Attachments saved ({0}). Folder: {1}</value></data>

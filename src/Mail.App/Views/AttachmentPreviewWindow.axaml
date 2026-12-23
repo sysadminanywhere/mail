@@ -5,7 +5,7 @@
     <Grid RowDefinitions="Auto,*">
         <DockPanel Margin="12,10">
             <Button DockPanel.Dock="Right" Content="{loc:Loc Close}" Click="ClosePreview" />
-            <StackPanel x:Name="Tools" Orientation="Horizontal" Spacing="6" IsEnabled="False">
+            <StackPanel x:Name="Tools" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" IsEnabled="False">
                 <StackPanel x:Name="Pages" Orientation="Horizontal" Spacing="6" IsVisible="False" Margin="0,0,10,0">
                     <Button x:Name="Previous" Content="&#8249;" Click="PreviousPage" ToolTip.Tip="{loc:Loc PreviewPrevious}" AutomationProperties.Name="{loc:Loc PreviewPrevious}" />
                     <TextBlock x:Name="PageNumber" VerticalAlignment="Center" />
@@ -15,11 +15,17 @@
                 <Button Content="{loc:Loc PreviewFit}" Click="Fit" />
                 <Button x:Name="Plus" Content="+" Click="ZoomIn" AutomationProperties.Name="{loc:Loc PreviewIn}" ToolTip.Tip="{loc:Loc PreviewIn}" />
             </StackPanel>
+            <TextBlock x:Name="Notice" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
+                       TextWrapping="Wrap" IsVisible="False" />
         </DockPanel>
         <Grid Grid.Row="1" Background="{DynamicResource MailSurface}">
             <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                 <Image x:Name="Picture" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </ScrollViewer>
+            <TextBox x:Name="TextPreview" Margin="12,0,12,12" IsVisible="False" IsReadOnly="True" AcceptsReturn="True"
+                     TextWrapping="NoWrap" FontFamily="Consolas, Menlo, monospace"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
             <TextBlock x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
     </Grid>
