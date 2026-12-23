@@ -118,6 +118,30 @@ public sealed class HtmlMessageView : Grid
         set => SetValue(HtmlProperty, value);
     }
 
+    public void Print()
+    {
+        if (string.IsNullOrEmpty(Html))
+        {
+            return;
+        }
+
+        var loc = LocalizationService.Instance;
+        try
+        {
+            if (_web.IsVisible && _adapterReady)
+            {
+                _web.ShowPrintUI();
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        {
+            // Fall through to the explanatory dialog.
+        }
+
+        _ = DesktopDialogs.ShowMessageAsync(loc["WebViewUnavailable"], loc["PrintMessage"]);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

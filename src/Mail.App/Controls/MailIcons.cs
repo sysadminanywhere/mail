@@ -34,4 +34,6 @@ public static class MailIcons
     public static Geometry AlignLeft { get; } = Geometry.Parse("M 3,5 H 21 M 3,10 H 15 M 3,15 H 21 M 3,20 H 15");
     public static Geometry AlignCenter { get; } = Geometry.Parse("M 3,5 H 21 M 6,10 H 18 M 3,15 H 21 M 6,20 H 18");
     public static Geometry AlignRight { get; } = Geometry.Parse("M 3,5 H 21 M 9,10 H 21 M 3,15 H 21 M 9,20 H 21");
+    public static Geometry Source { get; } = Geometry.Parse("M 5,3 H 19 V 21 H 5 Z M 8,8 L 10,10 L 8,12 M 12,12 H 16 M 8,16 H 16");
+    public static Geometry Print { get; } = Geometry.Parse("M 6,9 V 3 H 18 V 9 M 6,18 H 4 V 9 H 20 V 18 H 18 M 7,14 H 17 V 21 H 7 Z");
 }

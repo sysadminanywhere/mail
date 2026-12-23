@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using Mail.App;
 using Mail.App.Html;
 using Mail.App.Localization;
@@ -180,6 +182,7 @@ internal static class Program
         CheckMimeAttachmentsAsync(store, account).GetAwaiter().GetResult();
         CheckBodyContentRefreshAsync(store, account).GetAwaiter().GetResult();
         CheckAttachmentCachePersistAsync(store, account).GetAwaiter().GetResult();
+        CheckForwardViewAndPrintAsync(store, account).GetAwaiter().GetResult();
         CheckMailScheduleAsync().GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
@@ -1796,6 +1799,193 @@ internal static class Program
         Console.WriteLine("Lazy attachment downloads persist their cached path and size without refetching.");
     }
 
+    private static async Task CheckForwardViewAndPrintAsync(SqliteMailStore store, MailAccount account)
+    {
+        var loc = LocalizationService.Instance;
+        var folder = new MailFolder { AccountId = account.Id, FullName = "Forward fixture", Role = FolderRole.Other };
+        folder.Id = await store.SaveFolderAsync(folder);
+        var png = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 42, 43, 44, 45 };
+        var attachmentText = Encoding.UTF8.GetBytes("forwarded attachment");
+        var originalEml = Encoding.UTF8.GetBytes(
+            "From: Sender <sender@example.test>\r\nSubject: Original forward\r\nTo: mail@example.test\r\n\r\nOriginal body\r\n");
+        var summary = new MessageSummary
+        {
+            AccountId = account.Id, FolderId = folder.Id, Uid = 9401, Subject = "Original forward",
+            FromName = "Sender", FromAddress = "sender@example.test", ToAddresses = "Mail <mail@example.test>",
+            Date = DateTimeOffset.UtcNow.AddMinutes(-10), IsRead = true, HasAttachments = true,
+        };
+        summary.Id = await store.UpsertMessageAsync(summary);
+        await store.SaveBodyAsync(new MessageBody
+        {
+            MessageId = summary.Id,
+            Text = "Plain fallback text",
+            Html = "<html><body><p><b>Bold</b> and <i>italic</i></p><p><img src=\"cid:photo-1\"></p></body></html>",
+            Attachments =
+            [
+                new MailAttachment
+                {
+                    FileName = "photo.png", ContentType = "image/png", ContentId = "photo-1",
+                    IsInline = true, Size = png.Length, PartSpecifier = "1.2",
+                },
+                new MailAttachment
+                {
+                    FileName = "notes.txt", ContentType = "text/plain",
+                    Size = attachmentText.Length, PartSpecifier = "2",
+                },
+            ],
+            AttachmentsLoaded = true,
+            InlineImagesLoaded = true,
+        });
+
+        var service = DispatchProxy.Create<IMailService, ReaderProbe>();
+        var probe = (ReaderProbe)service;
+        probe.MessageBytes = originalEml;
+        probe.AttachmentBytes["1.2"] = png;
+        probe.AttachmentBytes["2"] = attachmentText;
+        var compose = new RecordingComposeService();
+        var viewer = new RecordingMessageViewer();
+        using var vm = new MainViewModel(store, service, new Credentials(), null!, compose,
+            NullLogger<MainViewModel>.Instance, messageViewer: viewer);
+
+        vm.ReadingMessage = new MessageListItem(summary, account, folder, false);
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            while (!vm.HasSelectedMessage || vm.IsLoadingMessage)
+                await Task.Delay(20, timeout.Token);
+        }
+
+        await vm.ForwardCommand.ExecuteAsync(null);
+        var forwarded = compose.Calls.Single();
+        Check(compose.Calls.Count == 1 && forwarded.Subject == "Fwd: Original forward" && forwarded.To == string.Empty);
+        Check(forwarded.HtmlBody is { } forwardedHtml &&
+              forwardedHtml.Contains("<b>Bold</b>") && forwardedHtml.Contains("<i>italic</i>") &&
+              forwardedHtml.Contains("data:image/png;base64," + Convert.ToBase64String(png)) &&
+              !forwardedHtml.Contains("cid:photo-1") &&
+              forwardedHtml.Contains("Forwarded message") && forwardedHtml.Contains("Original forward"));
+        Check(forwarded.Body.Contains("Forwarded message") && forwarded.Body.Contains("Original forward") &&
+              forwarded.AttachmentPaths.Count == 1 &&
+              await File.ReadAllTextAsync(forwarded.AttachmentPaths[0]) == "forwarded attachment");
+        Check(probe.AttachmentDownloads == 2);
+        var plainForward = ForwardHtml.Build("From: sender@example.test\nDate: today\nSubject: Plain",
+            new MessageBody { Text = "First line\nSecond line" });
+        Check(plainForward.Contains("From: sender@example.test<br>Date: today<br>Subject: Plain") &&
+              plainForward.Contains("<p>First line<br>Second line</p>"));
+        Console.WriteLine("HTML forward preserves formatting, inline images and regular attachments.");
+
+        var html = "<p>Inline <b>picture</b></p><p><img src=\"data:image/png;base64," +
+                   Convert.ToBase64String(png) + "\"></p>";
+        var attachmentDirectory = Path.Combine(AppPaths.AttachmentsDirectory, "mime-forward-fixture");
+        var attachmentPath = Path.Combine(attachmentDirectory, "forward-note.txt");
+        Directory.CreateDirectory(attachmentDirectory);
+        await File.WriteAllTextAsync(attachmentPath, "attached file");
+        try
+        {
+            var body = MailMimeBuilder.BuildBody("Plain fallback", html, [attachmentPath]);
+            var mime = new MimeMessage
+            {
+                Subject = "HTML forward",
+                Body = body,
+            };
+            mime.From.Add(new MailboxAddress("Sender", "sender@example.test"));
+            mime.To.Add(new MailboxAddress("Recipient", "recipient@example.test"));
+            using var serialized = new MemoryStream();
+            await mime.WriteToAsync(serialized);
+            serialized.Position = 0;
+            var parsed = await MimeMessage.LoadAsync(serialized);
+            var parts = new List<MimePart>();
+            CollectMimeParts(parsed.Body!, parts);
+            var plainPart = parts.OfType<TextPart>().Single(part =>
+                part.ContentType.IsMimeType("text", "plain") && part.ContentDisposition?.Disposition != ContentDisposition.Attachment);
+            var htmlPart = parts.OfType<TextPart>().Single(part => part.ContentType.IsMimeType("text", "html"));
+            var htmlText = htmlPart.Text ?? string.Empty;
+            var cidMatch = Regex.Match(htmlText, "cid:([^\"'\\s<>]+)");
+            Check(plainPart.Text == "Plain fallback" && cidMatch.Success &&
+                  htmlText.Contains("<b>picture</b>") && !htmlText.Contains("data:image/"));
+            var imagePart = parts.Single(part => part.ContentType.IsMimeType("image", "png"));
+            Check(imagePart.ContentId == cidMatch.Groups[1].Value &&
+                  imagePart.ContentDisposition?.Disposition == ContentDisposition.Inline);
+            using var imageStream = new MemoryStream();
+            imagePart.Content!.DecodeTo(imageStream);
+            Check(imageStream.ToArray().SequenceEqual(png));
+            var filePart = parts.OfType<TextPart>().Single(part =>
+                part.FileName == "forward-note.txt" && part.ContentDisposition?.Disposition == ContentDisposition.Attachment);
+            Check(filePart.Text == "attached file");
+            Console.WriteLine("Outgoing HTML replaces data URLs with CID linked resources and keeps attachments.");
+        }
+        finally
+        {
+            TryDeleteDirectory(attachmentDirectory);
+        }
+
+        var composeViewModel = new ComposeViewModel(store, DispatchProxy.Create<IMailSender, MissingSentCopy>());
+        composeViewModel.Load(account, "recipient@example.test", "HTML", "Plain fallback", htmlBody: html);
+        Check(composeViewModel.InitialHtml == html && composeViewModel.SelectedAccount is not null);
+
+        var forwardedPath = string.Empty;
+        byte[]? forwardedEml = null;
+        compose.OnShow = call =>
+        {
+            forwardedPath = call.AttachmentPaths.Single();
+            forwardedEml = File.ReadAllBytes(forwardedPath);
+        };
+        await vm.ForwardAsAttachmentCommand.ExecuteAsync(null);
+        compose.OnShow = null;
+        var attachmentCall = compose.Calls.Last();
+        Check(attachmentCall.Subject == "Fwd: Original forward" && attachmentCall.Body == string.Empty &&
+              attachmentCall.HtmlBody is null && attachmentCall.AttachmentPaths.Count == 1 &&
+              Path.GetExtension(attachmentCall.AttachmentPaths[0]) == ".eml");
+        Check(forwardedEml is not null && forwardedEml.SequenceEqual(originalEml));
+        Check(!string.IsNullOrEmpty(forwardedPath) && !File.Exists(forwardedPath) &&
+              !Directory.Exists(Path.GetDirectoryName(forwardedPath)));
+        Console.WriteLine("Forward as attachment sends the original EML and cleans its temporary file.");
+
+        await vm.ShowMessageSourceCommand.ExecuteAsync(null);
+        Check(viewer.Calls.Count == 1 && vm.StatusText == string.Empty);
+        var viewed = viewer.Calls.Single();
+        Check(viewed.Title == loc["MessageSource"] &&
+              viewed.Headers.Contains("From: Sender <sender@example.test>") &&
+              viewed.Headers.Contains("Subject: Original forward") &&
+              !viewed.Headers.Contains("Original body") &&
+              viewed.Source.Contains("Original body"));
+        var parsedSource = MessageSourceText.Parse([0x41, 0x3a, 0x20, 0xFF, 0x0D, 0x0A, 0x0D, 0x0A, 0x42]);
+        Check(parsedSource.Source.EndsWith('B') && parsedSource.Headers.StartsWith("A: ", StringComparison.Ordinal));
+        Console.WriteLine("Message source and headers are shown separately, with non-UTF-8 fallback.");
+
+        var printRequests = 0;
+        vm.PrintRequested += (_, _) => printRequests++;
+        Check(vm.PrintMessageCommand.CanExecute(null));
+        vm.PrintMessageCommand.Execute(null);
+        Check(printRequests == 1);
+        Console.WriteLine("Print command raises the reader print request.");
+
+        await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
+    }
+
+    private static void CollectMimeParts(MimeEntity entity, List<MimePart> parts)
+    {
+        if (entity is Multipart multipart)
+        {
+            foreach (var child in multipart)
+                CollectMimeParts(child, parts);
+        }
+        else if (entity is MimePart part)
+        {
+            parts.Add(part);
+        }
+    }
+
+    private static void TryDeleteDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static void Check(bool success, [CallerArgumentExpression(nameof(success))] string? assertion = null)
     {
         if (!success)
@@ -1947,4 +2137,78 @@ public class MissingSentCopy : DispatchProxy
         method?.Name == nameof(IMailSender.SendAsync)
             ? Task.FromResult(false)
             : throw new NotSupportedException(method?.Name);
+}
+
+public sealed record ComposeCall(
+    MailAccount? Account,
+    string To,
+    string Subject,
+    string Body,
+    IReadOnlyList<string> AttachmentPaths,
+    string? Cc,
+    MailDraft? Draft,
+    MailReplyThread? ReplyThread,
+    string? HtmlBody);
+
+public sealed class RecordingComposeService : IComposeService
+{
+    public List<ComposeCall> Calls { get; } = [];
+    public Action<ComposeCall>? OnShow { get; set; }
+
+    public Task<ComposeOutcome> ShowComposeAsync(MailAccount? account, string to, string subject, string body,
+        IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
+        MailReplyThread? replyThread = null, string? htmlBody = null)
+    {
+        var call = new ComposeCall(account, to, subject, body, attachmentPaths?.ToArray() ?? [], cc, draft,
+            replyThread, htmlBody);
+        Calls.Add(call);
+        OnShow?.Invoke(call);
+        return Task.FromResult(ComposeOutcome.Closed);
+    }
+}
+
+public sealed record ViewerCall(string Title, string Headers, string Source);
+
+public sealed class RecordingMessageViewer : IMessageViewerService
+{
+    public List<ViewerCall> Calls { get; } = [];
+
+    public Task ShowMessageSourceAsync(string title, string headers, string source)
+    {
+        Calls.Add(new ViewerCall(title, headers, source));
+        return Task.CompletedTask;
+    }
+}
+
+public class ReaderProbe : DispatchProxy
+{
+    public byte[] MessageBytes { get; set; } = [];
+    public Dictionary<string, byte[]> AttachmentBytes { get; } = [];
+    public int MessageDownloads { get; private set; }
+    public int AttachmentDownloads { get; private set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name == nameof(IMailService.DownloadMessageAsync))
+        {
+            MessageDownloads++;
+            ((Stream)args![3]!).Write(MessageBytes);
+            return Task.CompletedTask;
+        }
+
+        if (method?.Name == nameof(IMailService.DownloadAttachmentAsync))
+        {
+            AttachmentDownloads++;
+            var attachment = (MailAttachment)args![3]!;
+            if (!AttachmentBytes.TryGetValue(attachment.PartSpecifier ?? string.Empty, out var bytes))
+                bytes = [];
+            ((Stream)args[4]!).Write(bytes);
+            return Task.CompletedTask;
+        }
+
+        if (method?.Name == nameof(IMailService.SetReadAsync))
+            return Task.CompletedTask;
+
+        throw new NotSupportedException(method?.Name);
+    }
 }

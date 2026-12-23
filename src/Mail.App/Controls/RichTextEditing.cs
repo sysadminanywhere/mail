@@ -101,6 +101,25 @@ internal static class RichTextEditing
         return document.DocumentNode.OuterHtml;
     }
 
+    public static bool TryLoadHtml(RichTextBox editor, string html)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            editor.LoadHtml(html);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
+
     public static void ApplyFormat(RichTextBox editor, string action)
     {
         var document = editor.FlowDocument;

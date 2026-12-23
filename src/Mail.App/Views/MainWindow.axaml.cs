@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         }
 
         viewModel.NewMailReceived += OnNewMail;
+        viewModel.PrintRequested += OnPrintRequested;
         viewModel.PropertyChanged += OnViewModelChanged;
         loc.LanguageChanged += OnLanguageChanged;
         if (OperatingSystem.IsWindows())
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
             if (OperatingSystem.IsWindows())
                 Win32Properties.RemoveWndProcHookCallback(this, OnWindowMessage);
             viewModel.NewMailReceived -= OnNewMail;
+            viewModel.PrintRequested -= OnPrintRequested;
             viewModel.PropertyChanged -= OnViewModelChanged;
             loc.LanguageChanged -= OnLanguageChanged;
         };
@@ -73,6 +75,8 @@ public partial class MainWindow : Window
             UpdateTitle();
             UpdateTaskbarBadge();
         }
+
+        void OnPrintRequested(object? sender, EventArgs args) => MessageHtmlView.Print();
 
         void OnViewModelChanged(object? sender, PropertyChangedEventArgs args)
         {

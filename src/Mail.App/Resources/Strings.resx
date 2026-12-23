@@ -164,7 +164,12 @@
 From: {0}
 Date: {1}
 Subject: {2}</value></data>
-  <data name="ForwardAttachmentUnavailable" xml:space="preserve"><value>Cannot forward the message because the attachment “{0}” is unavailable.</value></data>
+  <data name="ForwardAttachmentUnavailable" xml:space="preserve"><value>Cannot forward the message because the attachment "{0}" is unavailable.</value></data>
+  <data name="ForwardAsAttachment" xml:space="preserve"><value>Forward as attachment</value></data>
+  <data name="MessageSource" xml:space="preserve"><value>Message source</value></data>
+  <data name="MessageHeaders" xml:space="preserve"><value>Headers</value></data>
+  <data name="LoadingMessageSource" xml:space="preserve"><value>Loading the message source…</value></data>
+  <data name="PrintMessage" xml:space="preserve"><value>Print</value></data>
   <data name="NewMessage" xml:space="preserve"><value>New message</value></data>
   <data name="ComposeTitle" xml:space="preserve"><value>New message</value></data>
   <data name="Send" xml:space="preserve"><value>Send</value></data>

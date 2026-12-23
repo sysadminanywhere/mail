@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:Mail.App.Localization" x:Class="Mail.App.Views.MessageSourceWindow"
+        Width="820" Height="640" MinWidth="480" MinHeight="360" Icon="/Assets/Mail.ico"
+        Classes="mailDialog" WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="*,Auto">
+        <TabControl Margin="14,12,14,0">
+            <TabItem Header="{loc:Loc MessageHeaders}">
+                <TextBox x:Name="HeadersText" Margin="0,8,0,0" IsReadOnly="True" AcceptsReturn="True"
+                         TextWrapping="NoWrap" FontFamily="Consolas, Menlo, monospace"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            </TabItem>
+            <TabItem Header="{loc:Loc MessageSource}">
+                <TextBox x:Name="SourceText" Margin="0,8,0,0" IsReadOnly="True" AcceptsReturn="True"
+                         TextWrapping="NoWrap" FontFamily="Consolas, Menlo, monospace"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            </TabItem>
+        </TabControl>
+        <Border Grid.Row="1" Classes="actionBar">
+            <Button HorizontalAlignment="Right" Classes="secondary" Content="{loc:Loc Close}"
+                    IsCancel="True" Click="OnClose" />
+        </Border>
+    </Grid>
+</Window>

@@ -185,6 +185,12 @@ public partial class ComposeWindow : Window
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(viewModel.InitialHtml) &&
+            RichTextEditing.TryLoadHtml(BodyEditor, viewModel.InitialHtml))
+        {
+            return;
+        }
+
         if (viewModel.AutomaticSignature is { } signature)
         {
             LoadPlainText(viewModel.Body.Remove(signature.Start, signature.Text.Length));

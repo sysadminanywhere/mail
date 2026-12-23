@@ -28,6 +28,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly MicrosoftMailOAuth _microsoftOAuth;
     private readonly IAccountEditorService _accountEditor;
     private readonly IComposeService _composeService;
+    private readonly IMessageViewerService _messageViewer;
     private readonly ILogger<MainViewModel> _logger;
     private readonly Func<string, string, Task<bool>> _confirm;
     private readonly DispatcherTimer _syncTimer;
@@ -71,7 +72,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IComposeService composeService,
         ILogger<MainViewModel> logger,
         MicrosoftMailOAuth? microsoftOAuth = null,
-        Func<string, string, Task<bool>>? confirm = null)
+        Func<string, string, Task<bool>>? confirm = null,
+        IMessageViewerService? messageViewer = null)
     {
         _store = store;
         _mailService = mailService;
@@ -79,6 +81,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _microsoftOAuth = microsoftOAuth ?? new MicrosoftMailOAuth(credentials);
         _accountEditor = accountEditor;
         _composeService = composeService;
+        _messageViewer = messageViewer ?? new MessageViewerService();
         _logger = logger;
         _confirm = confirm ?? DesktopDialogs.ConfirmAsync;
 
@@ -101,6 +104,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<SidebarItem> SidebarItems { get; } = [];
 
     public event EventHandler<int>? NewMailReceived;
+
+    public event EventHandler? PrintRequested;
 
     [ObservableProperty]
     private int unreadInboxCount;
@@ -131,6 +136,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ArchiveMessageCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PrintMessageCommand))]
     [NotifyPropertyChangedFor(nameof(CanAlwaysShowRemoteImages))]
     [NotifyCanExecuteChangedFor(nameof(ReadOlderMessageCommand), nameof(ReadNewerMessageCommand))]
     private MessageListItem? readingMessage;
@@ -178,6 +184,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool hasSelectedMessage;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PrintMessageCommand))]
     private bool isLoadingMessage;
 
     [ObservableProperty]
@@ -600,12 +607,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var loc = LocalizationService.Instance;
-        var invalid = Path.GetInvalidFileNameChars();
-        var subject = string.Concat(item.SubjectText.EnumerateRunes().Take(96)
-            .Select(rune => rune.IsAscii && invalid.Contains((char)rune.Value) ? "_" : rune.ToString()))
-            .Trim().TrimEnd('.');
+        var fileName = BuildEmlFileName(item);
         var filePath = await DesktopDialogs.SaveFileAsync(loc["ExportMessage"],
-            $"{item.Message.Date.LocalDateTime:yyyy-MM-dd} {subject}.eml", "eml", loc["EmlFileFilter"].Split('|')[0]);
+            fileName, "eml", loc["EmlFileFilter"].Split('|')[0]);
         if (filePath is null)
         {
             return;
@@ -623,6 +627,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _logger.LogWarning(ex, "Could not export message {MessageId}", item.Message.Id);
             StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
         }
+    }
+
+    private static string BuildEmlFileName(MessageListItem item)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var subject = string.Concat(item.SubjectText.EnumerateRunes().Take(96)
+            .Select(rune => rune.IsAscii && invalid.Contains((char)rune.Value) ? "_" : rune.ToString()))
+            .Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            subject = "message";
+        }
+
+        return $"{item.Message.Date.LocalDateTime:yyyy-MM-dd} {subject}.eml";
     }
 
     private async Task WriteDownloadAsync(string destination, bool overwrite, Func<Stream, Task> write)
@@ -1235,16 +1253,142 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        var subject = item.Message.Subject.StartsWith("Fwd:", StringComparison.OrdinalIgnoreCase)
-            || item.Message.Subject.StartsWith("Fw:", StringComparison.OrdinalIgnoreCase)
-            ? item.Message.Subject
-            : $"Fwd: {item.Message.Subject}";
+        if (!string.IsNullOrWhiteSpace(body.Html) &&
+            body.Html.Contains("cid:", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var attachment in body.Attachments.Where(attachment => attachment.IsInline))
+            {
+                if (attachment.LocalPath is { } cached && File.Exists(cached))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await EnsureAttachmentCachedAsync(item, attachment);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Could not cache inline image {Attachment} for forwarding",
+                        attachment.FileName);
+                }
+
+                if (!ReferenceEquals(ReadingMessage, item))
+                {
+                    return;
+                }
+            }
+        }
+
+        var subject = ForwardSubject(item.Message.Subject);
         var header = LocalizationService.Instance.Format(
             "ForwardHeader", item.FromLine, item.FullDateText, item.Message.Subject);
         var originalText = string.IsNullOrWhiteSpace(body.Text) ? StripHtml(body.Html) : body.Text;
+        var html = ForwardHtml.Build(header, body);
 
-        ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, string.Empty, subject, $"\n\n{header}\n\n{originalText}", paths));
+        ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, string.Empty, subject,
+            $"\n\n{header}\n\n{originalText}", paths, htmlBody: html));
     }
+
+    private static string ForwardSubject(string subject) =>
+        subject.StartsWith("Fwd:", StringComparison.OrdinalIgnoreCase) ||
+        subject.StartsWith("Fw:", StringComparison.OrdinalIgnoreCase)
+            ? subject
+            : $"Fwd: {subject}";
+
+    [RelayCommand]
+    private async Task ForwardAsAttachmentAsync()
+    {
+        var item = ReadingMessage;
+        if (item is null)
+        {
+            return;
+        }
+
+        var loc = LocalizationService.Instance;
+        var directory = Path.Combine(AppPaths.AttachmentsDirectory, Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, BuildEmlFileName(item));
+        try
+        {
+            StatusText = loc["ExportingMessage"];
+            Directory.CreateDirectory(directory);
+            await WriteDownloadAsync(path, overwrite: false,
+                output => _mailService.DownloadMessageAsync(item.Account, item.Folder, item.Message, output));
+            if (!ReferenceEquals(ReadingMessage, item))
+            {
+                return;
+            }
+
+            var subject = ForwardSubject(item.Message.Subject);
+            StatusText = string.Empty;
+            try
+            {
+                ReportComposeOutcome(await _composeService.ShowComposeAsync(item.Account, string.Empty, subject,
+                    string.Empty, [path]));
+            }
+            finally
+            {
+                TryDeleteAttachmentDirectory(directory);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not forward message {MessageId} as an attachment", item.Message.Id);
+            StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
+            TryDeleteAttachmentDirectory(directory);
+        }
+    }
+
+    private void TryDeleteAttachmentDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not remove temporary message attachment {Directory}", directory);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ShowMessageSourceAsync()
+    {
+        var item = ReadingMessage;
+        if (item is null)
+        {
+            return;
+        }
+
+        var loc = LocalizationService.Instance;
+        try
+        {
+            StatusText = loc["LoadingMessageSource"];
+            using var buffer = new MemoryStream();
+            await _mailService.DownloadMessageAsync(item.Account, item.Folder, item.Message, buffer);
+            if (!ReferenceEquals(ReadingMessage, item))
+            {
+                return;
+            }
+
+            var parsed = MessageSourceText.Parse(buffer.ToArray());
+            StatusText = string.Empty;
+            await _messageViewer.ShowMessageSourceAsync(loc["MessageSource"], parsed.Headers, parsed.Source);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not load the source for message {MessageId}", item.Message.Id);
+            StatusText = $"{loc["ErrorTitle"]}: {ex.Message}";
+        }
+    }
+
+    private bool CanPrintMessage() => ReadingMessage is not null && !IsLoadingMessage;
+
+    [RelayCommand(CanExecute = nameof(CanPrintMessage))]
+    private void PrintMessage() => PrintRequested?.Invoke(this, EventArgs.Empty);
 
     private void ReportComposeOutcome(ComposeOutcome outcome)
     {

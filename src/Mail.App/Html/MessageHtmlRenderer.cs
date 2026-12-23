@@ -22,6 +22,10 @@ public static class MessageHtmlRenderer
         <style>
         :where(html) { color-scheme: only light; background: white; color: #242424; }
         :where(body) { margin: 16px; }
+        @media print {
+        :where(html) { background: white !important; color: #242424 !important; }
+        :where(body) { margin: 0; }
+        }
         </style>
         """;
 
@@ -221,9 +225,11 @@ public static class MessageHtmlRenderer
         return null;
     }
 
-    private static string? GetInlineImage(IEnumerable<MailAttachment> attachments, string contentId)
+    private static string? GetInlineImage(IEnumerable<MailAttachment> attachments, string contentId) =>
+        InlineImageDataUrl(attachments.FirstOrDefault(attachment => attachment.ContentId == contentId));
+
+    internal static string? InlineImageDataUrl(MailAttachment? image)
     {
-        var image = attachments.FirstOrDefault(attachment => attachment.ContentId == contentId);
         if (image?.LocalPath is not { } path)
         {
             return null;
@@ -267,6 +273,10 @@ public static class MessageHtmlRenderer
                 font: 15px/1.55 "Segoe UI", Arial, sans-serif;
                 white-space: pre-wrap;
                 overflow-wrap: anywhere;
+            }
+            @media print {
+                html { background: #fff !important; color: #242424 !important; }
+                body { margin: 0; }
             }
             </style>
             </head>

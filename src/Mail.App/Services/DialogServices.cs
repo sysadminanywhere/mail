@@ -18,5 +18,10 @@ public interface IComposeService
 {
     Task<ComposeOutcome> ShowComposeAsync(MailAccount? account, string to, string subject, string body,
         IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
-        MailReplyThread? replyThread = null);
+        MailReplyThread? replyThread = null, string? htmlBody = null);
+}
+
+public interface IMessageViewerService
+{
+    Task ShowMessageSourceAsync(string title, string headers, string source);
 }

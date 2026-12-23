@@ -45,6 +45,8 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public string? DraftRichText { get; private set; }
 
+    public string? InitialHtml { get; private set; }
+
     internal (int Start, int PreviousLength, string Text, string? Rtf)? AutomaticSignature { get; private set; }
 
     public Func<string>? ReadBody { get; set; }
@@ -102,7 +104,7 @@ public sealed partial class ComposeViewModel : ObservableObject
 
     public void Load(MailAccount? preferredAccount, string to, string subject, string body,
         IReadOnlyList<string>? attachmentPaths = null, string? cc = null, MailDraft? draft = null,
-        MailReplyThread? replyThread = null)
+        MailReplyThread? replyThread = null, string? htmlBody = null)
     {
         SelectedAccount = null;
         HasAutoSave = false;
@@ -110,6 +112,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         _copies.Clear();
         _draftId = draft?.Id;
         _replyThread = draft?.ReplyThread ?? replyThread;
+        InitialHtml = htmlBody;
         IsSavedDraft = draft is not null;
         _quotedBody = body.ReplaceLineEndings("\n");
         _insertedSignature = string.Empty;

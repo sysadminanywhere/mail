@@ -77,13 +77,7 @@ public sealed class SmtpMailSender : IMailSender
 
         message.Subject = subject;
 
-        var builder = new BodyBuilder { TextBody = textBody, HtmlBody = htmlBody };
-        foreach (var path in attachmentPaths ?? [])
-        {
-            builder.Attachments.Add(path);
-        }
-
-        message.Body = builder.ToMessageBody();
+        message.Body = MailMimeBuilder.BuildBody(textBody, htmlBody, attachmentPaths);
 
         using var client = new SmtpClient { Timeout = 30000 };
         await client.ConnectAsync(

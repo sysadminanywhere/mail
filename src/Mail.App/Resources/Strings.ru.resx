@@ -165,6 +165,11 @@
 Дата: {1}
 Тема: {2}</value></data>
   <data name="ForwardAttachmentUnavailable" xml:space="preserve"><value>Не удалось переслать письмо. Вложение «{0}» недоступно.</value></data>
+  <data name="ForwardAsAttachment" xml:space="preserve"><value>Переслать как вложение</value></data>
+  <data name="MessageSource" xml:space="preserve"><value>Исходник письма</value></data>
+  <data name="MessageHeaders" xml:space="preserve"><value>Заголовки</value></data>
+  <data name="LoadingMessageSource" xml:space="preserve"><value>Загрузка исходника письма…</value></data>
+  <data name="PrintMessage" xml:space="preserve"><value>Печать</value></data>
   <data name="NewMessage" xml:space="preserve"><value>Новое письмо</value></data>
   <data name="ComposeTitle" xml:space="preserve"><value>Новое письмо</value></data>
   <data name="Send" xml:space="preserve"><value>Отправить</value></data>
