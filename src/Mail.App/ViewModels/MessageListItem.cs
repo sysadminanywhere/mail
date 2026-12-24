@@ -13,6 +13,7 @@ public sealed partial class MessageListItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConversationAccessibleLabel))]
+    [NotifyPropertyChangedFor(nameof(ReadToggleLabel))]
     private bool isUnread;
 
     [ObservableProperty]
@@ -109,12 +110,16 @@ public sealed partial class MessageListItem : ObservableObject
         OnPropertyChanged(nameof(AccountColor));
         OnPropertyChanged(nameof(AccountLabel));
         OnPropertyChanged(nameof(IsJunk));
+        OnPropertyChanged(nameof(JunkToggleLabel));
         OnPropertyChanged(nameof(FolderLabel));
         OnPropertyChanged(nameof(ConversationAccessibleLabel));
     }
 
     public bool IsUnified { get; }
     public bool IsJunk => Folder.Role == FolderRole.Junk;
+
+    public string ReadToggleLabel => LocalizationService.Instance[IsUnread ? "MarkRead" : "MarkUnread"];
+    public string JunkToggleLabel => LocalizationService.Instance[IsJunk ? "NotJunk" : "MarkJunk"];
 
     public string SenderText
     {

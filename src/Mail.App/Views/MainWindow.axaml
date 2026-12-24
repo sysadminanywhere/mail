@@ -12,7 +12,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Path Classes="mailIcon" Margin="10,0,10,0" Data="{Binding Folder, Converter={StaticResource FolderIcon}}" />
-                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MailText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MailText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                     <Border Grid.Column="2" Margin="6,0,10,0">
                         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource MailAccent}" Text="{Binding BadgeText}" />
                     </Border>
@@ -27,7 +27,7 @@
                         </Grid.ColumnDefinitions>
                         <Ellipse Width="8" Height="8" Margin="0,5,8,0" VerticalAlignment="Top" Fill="{Binding Color, Converter={StaticResource StringToBrush}}" />
                         <StackPanel Grid.Column="1">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MailText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MailText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                             <TextBlock Margin="0,1,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Border Grid.Column="2" Margin="6,0,0,0">
@@ -292,6 +292,7 @@
                                    Text="{Binding FolderSubtitle}" TextTrimming="CharacterEllipsis" />
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,8,0,0">
                             <ComboBox HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc FilterMessages}"
+                                      ToolTip.Tip="{loc:Loc FilterMessages}"
                                       SelectedValue="{Binding ActiveMessageFilter, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
                                 <ComboBoxItem Content="{loc:Loc AllMessages}" Tag="{x:Static domain:MessageFilter.All}" />
                                 <ComboBoxItem Content="{loc:Loc Unread}" Tag="{x:Static domain:MessageFilter.Unread}" />
@@ -357,6 +358,7 @@
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronLeft}" />
                                     </Button>
                                     <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc ConversationMessages}"
+                                              ToolTip.Tip="{loc:Loc ConversationMessages}"
                                               ItemsSource="{Binding ConversationMessages}" SelectedItem="{Binding ReadingMessage, Mode=OneWay}"
                                               SelectionChanged="OnConversationMessageChanged">
                                         <ComboBox.ItemTemplate>
@@ -390,20 +392,24 @@
                                     <Button AutomationProperties.Name="{loc:Loc Flag}" Command="{Binding ToggleFlagCommand}" CommandParameter="{Binding ReadingMessage}" ToolTip.Tip="{loc:Loc Flag}">
                                         <Path Classes="messageFlag" Classes.flagged="{Binding ReadingMessage.IsFlagged}" Data="{StaticResource FlagGeometry}" />
                                     </Button>
-                                    <Button Command="{Binding ToggleReadCommand}" CommandParameter="{Binding ReadingMessage}" AutomationProperties.Name="{loc:Loc MarkUnread}">
+                                    <Button Command="{Binding ToggleReadCommand}" CommandParameter="{Binding ReadingMessage}"
+                                            AutomationProperties.Name="{Binding ReadingMessage.ReadToggleLabel}"
+                                            ToolTip.Tip="{Binding ReadingMessage.ReadToggleLabel}">
                                         <Panel>
-                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.MailOpen}" IsVisible="{Binding ReadingMessage.IsUnread}" ToolTip.Tip="{loc:Loc MarkRead}" />
-                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Mail}" IsVisible="{Binding !ReadingMessage.IsUnread}" ToolTip.Tip="{loc:Loc MarkUnread}" />
+                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.MailOpen}" IsVisible="{Binding ReadingMessage.IsUnread}" />
+                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Mail}" IsVisible="{Binding !ReadingMessage.IsUnread}" />
                                         </Panel>
                                     </Button>
                                     <Border Width="9" Height="32" Margin="0,0,4,4" Background="Transparent"><Border Width="1" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource MailBorder}" /></Border>
                                     <Button AutomationProperties.Name="{loc:Loc ArchiveMessage}" Command="{Binding ArchiveMessageCommand}" ToolTip.Tip="{loc:Loc ArchiveMessage}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Archive}" />
                                     </Button>
-                                    <Button Command="{Binding ToggleJunkCommand}" AutomationProperties.Name="{loc:Loc MarkJunk}">
+                                    <Button Command="{Binding ToggleJunkCommand}"
+                                            AutomationProperties.Name="{Binding ReadingMessage.JunkToggleLabel}"
+                                            ToolTip.Tip="{Binding ReadingMessage.JunkToggleLabel}">
                                         <Panel>
-                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Spam}" IsVisible="{Binding !ReadingMessage.IsJunk}" ToolTip.Tip="{loc:Loc MarkJunk}" />
-                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NotSpam}" IsVisible="{Binding ReadingMessage.IsJunk}" ToolTip.Tip="{loc:Loc NotJunk}" />
+                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Spam}" IsVisible="{Binding !ReadingMessage.IsJunk}" />
+                                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NotSpam}" IsVisible="{Binding ReadingMessage.IsJunk}" />
                                         </Panel>
                                     </Button>
                                     <Button AutomationProperties.Name="{loc:Loc MoveMessage}" Command="{Binding MoveMessageCommand}" ToolTip.Tip="{loc:Loc MoveMessage}">
@@ -422,7 +428,8 @@
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Trash}" />
                                     </Button>
                                     <Button IsVisible="{Binding HasConversation}" IsEnabled="{Binding SelectedMessage.ShowUnread, FallbackValue=False}"
-                                            Command="{Binding MarkConversationReadCommand}" Content="{loc:Loc MarkConversationRead}" />
+                                            Command="{Binding MarkConversationReadCommand}" Content="{loc:Loc MarkConversationRead}"
+                                            ToolTip.Tip="{loc:Loc MarkConversationRead}" />
                                 </WrapPanel>
                                 <TextBlock MaxHeight="90" FontSize="25" FontWeight="SemiBold" Text="{Binding ReadingMessage.SubjectText}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
                                 <DockPanel Margin="0,12,0,0">

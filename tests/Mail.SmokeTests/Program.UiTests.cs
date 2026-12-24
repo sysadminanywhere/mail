@@ -107,6 +107,17 @@ internal static partial class Program
         folderItem.IsDragOver = false;
         Check(!folderItem.IsDragOver);
 
+        // Reading action tooltips describe what the toggle will do in the current state.
+        var unreadRow = new MessageListItem(new MessageSummary { IsRead = false }, account, inbox, false);
+        Check(unreadRow.ReadToggleLabel == LocalizationService.Instance["MarkRead"]);
+        unreadRow.SetRead(true);
+        Check(unreadRow.ReadToggleLabel == LocalizationService.Instance["MarkUnread"]);
+        var junkRow = new MessageListItem(new MessageSummary(), account,
+            new MailFolder { AccountId = account.Id, FullName = "Tooltip Junk", Role = FolderRole.Junk }, false);
+        Check(junkRow.JunkToggleLabel == LocalizationService.Instance["NotJunk"]);
+        var notJunkRow = new MessageListItem(new MessageSummary(), account, inbox, false);
+        Check(notJunkRow.JunkToggleLabel == LocalizationService.Instance["MarkJunk"]);
+
         await store.DeleteMessageAsync(m1);
         await store.DeleteMessageAsync(m3);
         Console.WriteLine("Keyboard shortcuts (read toggle, archive, forward) and drag-over state passed.");
