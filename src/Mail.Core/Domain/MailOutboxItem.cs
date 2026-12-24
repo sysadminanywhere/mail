@@ -15,4 +15,5 @@ public sealed record MailOutboxItem(
     string? LastError = null,
     string? HtmlBody = null,
     MailReplyThread? ReplyThread = null,
-    Guid? DraftId = null);
+    Guid? DraftId = null,
+    DateTimeOffset? ScheduledAt = null);

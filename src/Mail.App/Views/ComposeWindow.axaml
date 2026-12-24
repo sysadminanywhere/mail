@@ -195,6 +195,14 @@
                             <TextBlock Text="{loc:Loc Attach}" />
                         </StackPanel>
                     </Button>
+                    <ToggleButton Classes="secondary" DockPanel.Dock="Left" IsChecked="{Binding ScheduledAt.HasValue, Mode=TwoWay}"
+                                  IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc ScheduleSend}"
+                                  ToolTip.Tip="{loc:Loc ScheduleSend}">
+                        <StackPanel Orientation="Horizontal" Spacing="3">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" />
+                            <TextBlock Text="{loc:Loc ScheduleSend}" />
+                        </StackPanel>
+                    </ToggleButton>
                     <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal">
                         <Button Classes="secondary" Margin="0,0,6,0" Command="{Binding DeleteDraftCommand}"
                                 Content="{loc:Loc DeleteDraft}" IsVisible="{Binding IsSavedDraft}"

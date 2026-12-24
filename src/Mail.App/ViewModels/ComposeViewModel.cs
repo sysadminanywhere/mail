@@ -64,6 +64,9 @@ public sealed partial class ComposeViewModel : ObservableObject
     private bool hasAttachments;
 
     [ObservableProperty]
+    private DateTimeOffset? scheduledAt;
+
+    [ObservableProperty]
     private bool isSavedDraft;
 
     [ObservableProperty]
@@ -267,6 +270,40 @@ public sealed partial class ComposeViewModel : ObservableObject
                 {
                     try
                     {
+                        if (ScheduledAt.HasValue)
+                        {
+                            var scheduledItem = (await _store.GetOutboxAsync())
+                                .FirstOrDefault(item => item.DraftId == failedDraft.Id && item.ScheduledAt == ScheduledAt.Value);
+                            var scheduled = scheduledItem is null
+                                ? new MailOutboxItem(Guid.NewGuid(), SelectedAccount.Id, To, Cc, Bcc, Subject,
+                                    body, failedDraft.AttachmentPaths, QueuedAt: DateTimeOffset.UtcNow,
+                                    ScheduledAt: ScheduledAt.Value,
+                                    AttemptCount: 1, LastAttemptAt: DateTimeOffset.UtcNow,
+                                    LastError: ex.Message, HtmlBody: htmlBody, ReplyThread: _replyThread,
+                                    DraftId: failedDraft.Id)
+                                : scheduledItem with
+                                {
+                                    AccountId = SelectedAccount.Id,
+                                    To = To,
+                                    Cc = Cc,
+                                    Bcc = Bcc,
+                                    Subject = Subject,
+                                    Body = body,
+                                    AttachmentPaths = failedDraft.AttachmentPaths,
+                                    QueuedAt = DateTimeOffset.UtcNow,
+                                    AttemptCount = scheduledItem.AttemptCount + 1,
+                                    LastAttemptAt = DateTimeOffset.UtcNow,
+                                    LastError = ex.Message,
+                                    HtmlBody = htmlBody,
+                                    ReplyThread = _replyThread,
+                                    DraftId = failedDraft.Id,
+                                };
+                            await _store.SaveOutboxItemAsync(scheduled);
+                            Outcome = ComposeOutcome.Scheduled;
+                            RequestClose?.Invoke(this, true);
+                            return;
+                        }
+
                         var now = DateTimeOffset.UtcNow;
                         var existing = (await _store.GetOutboxAsync())
                             .FirstOrDefault(item => item.DraftId == failedDraft.Id);

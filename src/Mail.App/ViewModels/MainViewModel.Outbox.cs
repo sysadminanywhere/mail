@@ -29,6 +29,7 @@ public sealed partial class MainViewModel
             ComposeOutcome.Sent => loc["MessageSent"],
             ComposeOutcome.SentWithoutCopy => loc["MessageSentWithoutCopy"],
             ComposeOutcome.Queued => loc["MessageQueued"],
+            ComposeOutcome.Scheduled => loc["MessageScheduled"],
             _ => StatusText,
         };
     }
@@ -74,6 +75,12 @@ public sealed partial class MainViewModel
             var loc = LocalizationService.Instance;
             foreach (var item in await _store.GetOutboxAsync())
             {
+                // Skip items that are scheduled for future delivery
+                if (item.ScheduledAt.HasValue && item.ScheduledAt > DateTimeOffset.UtcNow)
+                {
+                    continue;
+                }
+
                 if (_disposed)
                 {
                     break;

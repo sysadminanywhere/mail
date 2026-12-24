@@ -13,6 +13,7 @@ public enum ComposeOutcome
     Sent,
     SentWithoutCopy,
     Queued,
+    Scheduled,
 }
 
 public interface IComposeService
