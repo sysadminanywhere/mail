@@ -568,6 +568,12 @@ public sealed partial class SqliteMailStore : IMailStore
         command.Parameters.AddWithValue("$subjectQuery", (object?)query.Subject ?? DBNull.Value);
         command.Parameters.AddWithValue("$isRead",
             query.IsRead.HasValue ? query.IsRead.Value ? 1 : 0 : DBNull.Value);
+        command.Parameters.AddWithValue("$isFlagged",
+            query.IsFlagged.HasValue ? query.IsFlagged.Value ? 1 : 0 : DBNull.Value);
+        command.Parameters.AddWithValue("$after", query.After is null ? DBNull.Value : ToDb(query.After.Value));
+        command.Parameters.AddWithValue("$before", query.Before is null ? DBNull.Value : ToDb(query.Before.Value));
+        command.Parameters.AddWithValue("$largerThan", query.LargerThan.HasValue ? query.LargerThan.Value : DBNull.Value);
+        command.Parameters.AddWithValue("$smallerThan", query.SmallerThan.HasValue ? query.SmallerThan.Value : DBNull.Value);
         AddSearchCandidates(command, query.Text);
         command.Parameters.AddWithValue("$search", query.Text.Length == 0 ? DBNull.Value : query.Text);
         command.Parameters.AddWithValue("$unread", filter == MessageFilter.Unread);

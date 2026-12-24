@@ -81,13 +81,15 @@ internal static partial class Program
         {
             AccountId = account.Id, FolderId = inbox.Id, Uid = 501, Subject = "Quarterly planning",
             ToAddresses = "alice@example.test, Bob <bob@example.test>", FromAddress = "sender@example.test",
-            IsRead = false, HasAttachments = true,
+            IsRead = false, IsFlagged = true, HasAttachments = true,
+            Date = new DateTimeOffset(2024, 3, 10, 12, 0, 0, TimeSpan.Zero), Size = 500_000,
         };
         first.Id = await store.UpsertMessageAsync(first);
         var second = new MessageSummary
         {
             AccountId = account.Id, FolderId = inbox.Id, Uid = 502, Subject = "Other notice",
             ToAddresses = "carol@example.test", IsRead = true,
+            Date = new DateTimeOffset(2024, 3, 20, 12, 0, 0, TimeSpan.Zero), Size = 2_500_000,
         };
         second.Id = await store.UpsertMessageAsync(second);
         try
@@ -116,6 +118,15 @@ internal static partial class Program
             Check(unread.Contains(first.Id) && !unread.Contains(second.Id));
             var read = await Search("is:read");
             Check(read.Contains(second.Id) && !read.Contains(first.Id));
+            Check((await Search("is:flagged")).SequenceEqual([first.Id]));
+            Check((await Search("subject:notice is:unflagged")).SequenceEqual([second.Id]));
+            Check((await Search("after:2024-03-15 subject:notice")).SequenceEqual([second.Id]));
+            Check((await Search("before:2024-03-15 subject:planning")).SequenceEqual([first.Id]));
+            Check((await Search("after:2024-03-10 before:2024-03-11 subject:planning")).SequenceEqual([first.Id]));
+            Check((await Search("larger:1M subject:notice")).SequenceEqual([second.Id]));
+            Check((await Search("smaller:1M subject:planning")).SequenceEqual([first.Id]));
+            Check((await Search("larger:400000 subject:planning")).SequenceEqual([first.Id]));
+            Check((await Search("smaller:400000 subject:planning")).Length == 0);
             Check((await Search("invoice-2026")).SequenceEqual([first.Id]));
             Check((await Search("invoice-2026.pdf")).SequenceEqual([first.Id]));
             Check((await Search("Visible HTML-only phrase")).SequenceEqual([first.Id]));
@@ -130,6 +141,21 @@ internal static partial class Program
                 HasAttachment: true, IsRead: false, Text: "report",
             });
             Check(MessageSearch.Parse("to:not-an-address stays text").Text == "to:not-an-address stays text");
+            var fixedNow = new DateTimeOffset(2026, 1, 20, 12, 0, 0, TimeSpan.Zero);
+            var relative = MessageSearch.Parse("newer_than:7d older:2m", fixedNow);
+            Check(relative.After == fixedNow.AddDays(-7) && relative.Before == fixedNow.AddDays(-60) &&
+                  relative.Text.Length == 0);
+            var filters = MessageSearch.Parse(
+                "after:2024-03-10 before:2024-03-21 larger:2MB smaller:500K is:flagged", fixedNow);
+            Check(filters is
+            {
+                After: not null, Before: not null, LargerThan: 2 * 1024 * 1024, SmallerThan: 500 * 1024,
+                IsFlagged: true, HasAttachment: false, IsRead: null, Text: "",
+            } && filters.After < filters.Before);
+            Check(MessageSearch.Parse("after:2024-02-30").Text == "after:2024-02-30");
+            Check(MessageSearch.Parse("larger:10XB").Text == "larger:10XB");
+            Check(MessageSearch.Parse("newer:0d").Text == "newer:0d");
+            Check(MessageSearch.Parse("older:999999999y").Text == "older:999999999y");
         }
         finally
         {
@@ -138,7 +164,7 @@ internal static partial class Program
             await store.UpdateSearchIndexAsync();
         }
 
-        Console.WriteLine("Search covers recipients, attachment names, HTML text and query operators.");
+        Console.WriteLine("Search covers recipients, attachment names, HTML text, dates, sizes and query operators.");
     }
 
     private static async Task CheckRecipientAutocompleteAsync(SqliteMailStore store, MailAccount account)

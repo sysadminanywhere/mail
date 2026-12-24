@@ -192,6 +192,11 @@ public sealed partial class SqliteMailStore
               AND ($recipient IS NULL OR contains_address(m.ToAddresses, $recipient))
               AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
               AND ($isRead IS NULL OR m.IsRead = $isRead)
+              AND ($isFlagged IS NULL OR m.IsFlagged = $isFlagged)
+              AND ($after IS NULL OR m.Date >= $after)
+              AND ($before IS NULL OR m.Date < $before)
+              AND ($largerThan IS NULL OR m.Size > $largerThan)
+              AND ($smallerThan IS NULL OR m.Size < $smallerThan)
               /* search candidates */
               AND ($search IS NULL OR contains_header(Subject, FromName, FromAddress,
                        ToAddresses || char(10) || CcAddresses, Preview, $search)
@@ -254,6 +259,11 @@ public sealed partial class SqliteMailStore
               AND ($recipient IS NULL OR contains_address(m.ToAddresses, $recipient))
               AND ($subjectQuery IS NULL OR contains_text(m.Subject, $subjectQuery))
               AND ($isRead IS NULL OR m.IsRead = $isRead)
+              AND ($isFlagged IS NULL OR m.IsFlagged = $isFlagged)
+              AND ($after IS NULL OR m.Date >= $after)
+              AND ($before IS NULL OR m.Date < $before)
+              AND ($largerThan IS NULL OR m.Size > $largerThan)
+              AND ($smallerThan IS NULL OR m.Size < $smallerThan)
               /* search candidates */
               AND ($search IS NULL OR contains_header(m.Subject, m.FromName, m.FromAddress,
                        m.ToAddresses || char(10) || m.CcAddresses, m.Preview, $search)
