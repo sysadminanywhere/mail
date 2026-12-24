@@ -458,36 +458,69 @@ public sealed class ImapMailService : IMailService
         EnsureCurrentUidValidity(folder, source);
         var uid = new UniqueId(message.Uid);
 
-        MimePart? part;
+        MimeEntity? entity;
         if (attachment.PartSpecifier is { Length: > 0 } partSpecifier && source is IImapFolder imapFolder)
         {
-            part = await imapFolder.GetBodyPartAsync(uid, partSpecifier, cancellationToken) as MimePart;
+            entity = await imapFolder.GetBodyPartAsync(uid, partSpecifier, cancellationToken);
         }
         else
         {
             // Older cached metadata does not identify a MIME part. Reject ambiguous matches.
             var mime = await source.GetMessageAsync(uid, cancellationToken);
-            var matches = mime.Attachments.OfType<MimePart>()
+            var matches = GetAttachmentEntities(mime)
                 .Where(candidate => MatchesAttachment(candidate, attachment))
                 .Take(2)
                 .ToArray();
-            part = matches.Length == 1 ? matches[0] : null;
+            entity = matches.Length == 1 ? matches[0] : null;
         }
 
-        if (part?.Content is null || !MatchesAttachment(part, attachment))
+        if (entity is null || !HasContent(entity) || !MatchesAttachment(entity, attachment))
         {
             throw new InvalidOperationException("The selected attachment could not be identified on the server.");
         }
 
-        await part.Content.DecodeToAsync(destination, cancellationToken);
+        await WriteEntityAsync(entity, destination, cancellationToken);
     }
 
-    private static bool MatchesAttachment(MimePart part, MailAttachment attachment) =>
-        string.Equals(part.ContentType.MimeType, attachment.ContentType, StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(part.ContentId?.Trim('<', '>'), attachment.ContentId, StringComparison.Ordinal) &&
-        (string.IsNullOrWhiteSpace(part.FileName)
-            ? attachment.FileName.StartsWith("attachment-", StringComparison.Ordinal)
-            : string.Equals(SanitizeFileName(part.FileName), attachment.FileName, StringComparison.Ordinal));
+    private static bool MatchesAttachment(MimeEntity entity, MailAttachment attachment) =>
+        string.Equals(entity.ContentType.MimeType, attachment.ContentType, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(entity.ContentId?.Trim('<', '>'), attachment.ContentId, StringComparison.Ordinal) &&
+        (string.IsNullOrWhiteSpace(GetEntityFileName(entity))
+            ? attachment.FileName.StartsWith("attachment-", StringComparison.Ordinal) ||
+              (IsTnef(entity) && attachment.FileName == "winmail.dat") ||
+              (IsSmimeEncrypted(entity) && attachment.FileName == "smime.p7m")
+            : string.Equals(SanitizeFileName(GetEntityFileName(entity)!), attachment.FileName, StringComparison.Ordinal));
+
+    private static List<MimeEntity> GetAttachmentEntities(MimeMessage mime) =>
+        GetAttachableEntities(mime).Select(item => item.Entity).ToList();
+
+    private static string? GetEntityFileName(MimeEntity entity) => entity switch
+    {
+        MimePart part => part.FileName,
+        _ => entity.ContentDisposition?.FileName ?? entity.ContentType.Name,
+    };
+
+    private static bool HasContent(MimeEntity entity) => entity switch
+    {
+        MessagePart { Message: not null } => true,
+        MimePart { Content: not null } => true,
+        _ => false,
+    };
+
+    private static async Task WriteEntityAsync(MimeEntity entity, Stream destination, CancellationToken cancellationToken)
+    {
+        switch (entity)
+        {
+            case MessagePart { Message: { } nested }:
+                await nested.WriteToAsync(destination, cancellationToken);
+                break;
+            case MimePart { Content: { } content }:
+                await content.DecodeToAsync(destination, cancellationToken);
+                break;
+            default:
+                throw new InvalidOperationException("The selected attachment has no decodable content.");
+        }
+    }
 
     public async Task<MailReplyInfo> GetReplyInfoAsync(
         MailAccount account,
@@ -558,14 +591,46 @@ public sealed class ImapMailService : IMailService
         !string.IsNullOrEmpty(part.ContentId) &&
         part.ContentType.MediaType.Equals("image", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsExplicitAttachment(MimePart part) =>
-        string.Equals(part.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase);
+    private static bool IsExplicitAttachment(MimeEntity entity) =>
+        string.Equals(entity.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsAttachmentPart(MimePart part)
+    private static bool IsSmimeSignature(MimeEntity entity) =>
+        entity.ContentType.IsMimeType("application", "pkcs7-signature") ||
+        entity.ContentType.IsMimeType("application", "x-pkcs7-signature");
+
+    private static bool IsSmimeEncrypted(MimeEntity entity) =>
+        entity.ContentType.IsMimeType("application", "pkcs7-mime") ||
+        entity.ContentType.IsMimeType("application", "x-pkcs7-mime");
+
+    private static bool IsCalendar(MimeEntity entity) =>
+        entity.ContentType.IsMimeType("text", "calendar") ||
+        entity.ContentType.IsMimeType("application", "ics") ||
+        entity.ContentType.IsMimeType("application", "calendar+json");
+
+    private static bool IsTnef(MimeEntity entity) =>
+        entity.ContentType.IsMimeType("application", "ms-tnef") ||
+        entity.ContentType.IsMimeType("application", "vnd.ms-tnef");
+
+    private static bool IsAttachmentPart(MimeEntity entity)
     {
-        if (IsExplicitAttachment(part))
+        if (IsSmimeSignature(entity))
+        {
+            return false;
+        }
+
+        if (entity is MessagePart)
         {
             return true;
+        }
+
+        if (IsExplicitAttachment(entity) || IsCalendar(entity) || IsTnef(entity) || IsSmimeEncrypted(entity))
+        {
+            return true;
+        }
+
+        if (entity is not MimePart part)
+        {
+            return false;
         }
 
         if (IsInlineImage(part))
@@ -582,6 +647,59 @@ public sealed class ImapMailService : IMailService
                part.ContentType.MediaType is not ("text" or "image" or "multipart");
     }
 
+    private static string GetAttachmentFileName(MimeEntity entity, ref int index)
+    {
+        var name = GetEntityFileName(entity);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            return SanitizeFileName(name);
+        }
+
+        index++;
+        if (entity is MessagePart)
+        {
+            return $"attachment-{index}.eml";
+        }
+
+        if (IsCalendar(entity))
+        {
+            return $"attachment-{index}.ics";
+        }
+
+        if (IsTnef(entity))
+        {
+            return "winmail.dat";
+        }
+
+        if (IsSmimeEncrypted(entity))
+        {
+            return "smime.p7m";
+        }
+
+        return $"attachment-{index}";
+    }
+
+    private static List<(MimeEntity Entity, string PartSpecifier)> GetAttachableEntities(MimeMessage mime)
+    {
+        var result = new List<(MimeEntity, string)>();
+        using var iterator = new MimeIterator(mime);
+        while (iterator.MoveNext())
+        {
+            var entity = iterator.Current;
+            if (entity is not (MimePart or MessagePart))
+            {
+                continue;
+            }
+
+            if ((entity is MimePart part && IsInlineImage(part)) || IsAttachmentPart(entity))
+            {
+                result.Add((entity, iterator.PathSpecifier));
+            }
+        }
+
+        return result;
+    }
+
     private async Task<List<MailAttachment>> SaveAttachmentsAsync(
         long messageId,
         MimeMessage mime,
@@ -589,42 +707,29 @@ public sealed class ImapMailService : IMailService
     {
         var attachments = new List<MailAttachment>();
         var index = 0;
-        var partSpecifiers = new Dictionary<MimeEntity, string>(ReferenceEqualityComparer.Instance);
-        using (var iterator = new MimeIterator(mime))
-        {
-            while (iterator.MoveNext())
-            {
-                partSpecifiers[iterator.Current] = iterator.PathSpecifier;
-            }
-        }
-
-        var parts = partSpecifiers.Keys.OfType<MimePart>()
-            .Where(part => IsInlineImage(part) || IsAttachmentPart(part));
-        foreach (var part in parts)
+        foreach (var (entity, partSpecifier) in GetAttachableEntities(mime))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var fileName = string.IsNullOrWhiteSpace(part.FileName)
-                ? $"attachment-{++index}"
-                : SanitizeFileName(part.FileName);
-
-            var contentId = part.ContentId;
-            var declaredSize = part.ContentDisposition?.Size;
+            var fileName = GetAttachmentFileName(entity, ref index);
+            var contentId = entity.ContentId;
+            var declaredSize = entity.ContentDisposition?.Size;
             if (declaredSize is <= 0)
             {
                 declaredSize = null;
             }
+            var isInline = entity is MimePart inlinePart && IsInlineImage(inlinePart) && !IsExplicitAttachment(entity);
             var attachment = new MailAttachment
             {
                 FileName = fileName,
-                ContentType = part.ContentType.MimeType,
+                ContentType = entity.ContentType.MimeType,
                 Size = declaredSize ?? 0,
-                IsInline = IsInlineImage(part) && !IsExplicitAttachment(part),
+                IsInline = isInline,
                 ContentId = contentId?.Trim('<', '>'),
-                PartSpecifier = partSpecifiers.GetValueOrDefault(part),
+                PartSpecifier = partSpecifier,
             };
 
-            if (part.Content is not null && (declaredSize is null || declaredSize <= MaxCachedAttachmentSize))
+            if (HasContent(entity) && (declaredSize is null || declaredSize <= MaxCachedAttachmentSize))
             {
                 string? directory = null;
                 string? path = null;
@@ -638,7 +743,7 @@ public sealed class ImapMailService : IMailService
                     path = Path.Combine(directory, MakeUniqueFileName(directory, fileName));
                     await using (var stream = File.Create(path))
                     {
-                        await part.Content.DecodeToAsync(stream, cancellationToken);
+                        await WriteEntityAsync(entity, stream, cancellationToken);
                     }
 
                     // Content-Disposition often omits the size. Decode once to learn the real
@@ -655,7 +760,7 @@ public sealed class ImapMailService : IMailService
                         DeleteDirectoryIfEmpty(directory);
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     if (path is not null)
                     {
@@ -1216,14 +1321,20 @@ public sealed class ImapMailService : IMailService
     private static bool HasAttachmentPart(BodyPart? part) => part switch
     {
         BodyPartMultipart multipart => multipart.BodyParts.Any(HasAttachmentPart),
-        BodyPartMessage message => IsAttachmentPart(message) || HasAttachmentPart(message.Body),
+        BodyPartMessage => true,
         BodyPartBasic basic => IsAttachmentPart(basic),
         _ => false,
     };
 
     private static bool IsAttachmentPart(BodyPartBasic part)
     {
-        if (string.Equals(part.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase))
+        if (IsSmimeSignatureType(part.ContentType))
+        {
+            return false;
+        }
+
+        if (string.Equals(part.ContentDisposition?.Disposition, "attachment", StringComparison.OrdinalIgnoreCase) ||
+            IsCalendarType(part.ContentType) || IsTnefType(part.ContentType) || IsSmimeEncryptedType(part.ContentType))
         {
             return true;
         }
@@ -1237,6 +1348,23 @@ public sealed class ImapMailService : IMailService
         return !(!string.IsNullOrWhiteSpace(part.ContentId) &&
                  string.Equals(part.ContentType?.MediaType, "image", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool IsSmimeSignatureType(ContentType? type) =>
+        type is not null && (type.IsMimeType("application", "pkcs7-signature") ||
+                             type.IsMimeType("application", "x-pkcs7-signature"));
+
+    private static bool IsSmimeEncryptedType(ContentType? type) =>
+        type is not null && (type.IsMimeType("application", "pkcs7-mime") ||
+                             type.IsMimeType("application", "x-pkcs7-mime"));
+
+    private static bool IsCalendarType(ContentType? type) =>
+        type is not null && (type.IsMimeType("text", "calendar") ||
+                             type.IsMimeType("application", "ics") ||
+                             type.IsMimeType("application", "calendar+json"));
+
+    private static bool IsTnefType(ContentType? type) =>
+        type is not null && (type.IsMimeType("application", "ms-tnef") ||
+                             type.IsMimeType("application", "vnd.ms-tnef"));
 
     private static string GetThreadReferences(HeaderList headers)
     {

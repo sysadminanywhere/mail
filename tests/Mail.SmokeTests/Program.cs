@@ -2017,6 +2017,115 @@ internal static class Program
         Check(largeAttachments.Count == 1 && largeAttachments[0] is
             { FileName: "huge.bin", Size: 26 * 1024 * 1024, LocalPath: null });
 
+        Check((bool)hasAttachmentPart.Invoke(null,
+            [new MailKit.BodyPartMessage(new ContentType("message", "rfc822"), "2")])!);
+        Check((bool)hasAttachmentPart.Invoke(null,
+            [new MailKit.BodyPartBasic(new ContentType("text", "calendar"), "2")
+            {
+                ContentDisposition = new ContentDisposition(ContentDisposition.Inline),
+            }])!);
+        Check(!(bool)hasAttachmentPart.Invoke(null,
+            [new MailKit.BodyPartBasic(new ContentType("application", "pkcs7-signature"), "2")
+            {
+                ContentDisposition = new ContentDisposition(ContentDisposition.Inline) { FileName = "smime.p7s" },
+            }])!);
+
+        const string icsText = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+        var calendarMessage = new MimeMessage
+        {
+            Body = new Multipart("mixed")
+            {
+                new TextPart("plain") { Text = "Invitation" },
+                new TextPart("calendar")
+                {
+                    Text = icsText,
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Inline),
+                },
+            },
+        };
+        var calendarAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99003L, calendarMessage, CancellationToken.None])!;
+        Check(calendarAttachments.Count == 1 && calendarAttachments[0] is
+            { FileName: "attachment-1.ics", ContentType: "text/calendar", IsInline: false, LocalPath: not null });
+        Check(File.ReadAllText(calendarAttachments[0].LocalPath!).Contains("BEGIN:VCALENDAR"));
+
+        var forwardedMessage = new MimeMessage
+        {
+            Body = new Multipart("mixed")
+            {
+                new TextPart("plain") { Text = "See attached message" },
+                new MessagePart
+                {
+                    Message = new MimeMessage
+                    {
+                        Subject = "Nested message",
+                        Body = new TextPart("plain") { Text = "Nested body" },
+                    },
+                },
+            },
+        };
+        var messageAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99004L, forwardedMessage, CancellationToken.None])!;
+        Check(messageAttachments.Count == 1 && messageAttachments[0] is
+            { FileName: "attachment-1.eml", ContentType: "message/rfc822", IsInline: false, LocalPath: not null });
+        var attachedEml = File.ReadAllText(messageAttachments[0].LocalPath!);
+        Check(attachedEml.Contains("Subject: Nested message") && attachedEml.Contains("Nested body"));
+
+        var tnefBytes = "TNEF fixture"u8.ToArray();
+        var tnefMessage = new MimeMessage
+        {
+            Body = new Multipart("mixed")
+            {
+                new TextPart("plain") { Text = "Outlook message" },
+                new MimePart("application", "ms-tnef")
+                {
+                    Content = new MimeContent(new MemoryStream(tnefBytes)),
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                },
+            },
+        };
+        var tnefAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99005L, tnefMessage, CancellationToken.None])!;
+        Check(tnefAttachments.Count == 1 && tnefAttachments[0] is
+            { FileName: "winmail.dat", ContentType: "application/ms-tnef", IsInline: false, LocalPath: not null });
+        Check(File.ReadAllBytes(tnefAttachments[0].LocalPath!).SequenceEqual(tnefBytes));
+
+        var signedMessage = new MimeMessage
+        {
+            Body = new Multipart("signed")
+            {
+                new TextPart("plain") { Text = "Signed body" },
+                new MimePart("application", "pkcs7-signature")
+                {
+                    Content = new MimeContent(new MemoryStream("signature"u8.ToArray())),
+                    ContentDisposition = new ContentDisposition(ContentDisposition.Inline) { FileName = "smime.p7s" },
+                    ContentTransferEncoding = ContentEncoding.Base64,
+                },
+            },
+        };
+        var signedText = (string?)getTextBody.Invoke(null, [signedMessage]);
+        Check(signedText == "Signed body");
+        var signedAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99006L, signedMessage, CancellationToken.None])!;
+        Check(signedAttachments.Count == 0);
+
+        var encryptedBytes = "encrypted payload"u8.ToArray();
+        var encryptedMessage = new MimeMessage
+        {
+            Body = new MimePart("application", "pkcs7-mime")
+            {
+                Content = new MimeContent(new MemoryStream(encryptedBytes)),
+                ContentDisposition = new ContentDisposition(ContentDisposition.Inline),
+                ContentTransferEncoding = ContentEncoding.Base64,
+            },
+        };
+        Check(getTextBody.Invoke(null, [encryptedMessage]) is null);
+        var encryptedAttachments = await (Task<List<MailAttachment>>)saveAttachments.Invoke(
+            service, [99007L, encryptedMessage, CancellationToken.None])!;
+        Check(encryptedAttachments.Count == 1 && encryptedAttachments[0] is
+            { FileName: "smime.p7m", ContentType: "application/pkcs7-mime", IsInline: false, LocalPath: not null });
+        Check(File.ReadAllBytes(encryptedAttachments[0].LocalPath!).SequenceEqual(encryptedBytes));
+
         var summary = new MessageSummary
         {
             AccountId = account.Id, FolderId = folder.Id, Uid = 9001,
@@ -2033,7 +2142,7 @@ internal static class Program
         });
         Check((await store.GetMessageAsync(summary.Id))?.HasAttachments == true);
         await store.DeleteCachedFoldersAsync(account.Id, [folder.Id]);
-        Console.WriteLine("Inline MIME attachments, actual sizes, size limits and Apple Mail text parts are preserved.");
+        Console.WriteLine("Inline MIME attachments, actual sizes, size limits, Apple Mail text parts and MIME edge cases are preserved.");
     }
 
     private static async Task CheckBodyContentRefreshAsync(SqliteMailStore store, MailAccount account)
