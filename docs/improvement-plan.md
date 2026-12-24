@@ -72,7 +72,7 @@
 
 ## Инфраструктура
 
-- [ ] Разбить крупные файлы (`MainViewModel`, `ImapMailService`, `SqliteMailStore`,
+- [x] Разбить крупные файлы (`MainViewModel`, `ImapMailService`, `SqliteMailStore`,
       smoke-тесты) по областям ответственности.
-- [ ] Добавить `pull_request` в CI-воркфлоу.
-- [ ] Разобрать MIME-крайние случаи: `message/rfc822`, `.ics`, `winmail.dat`, S/MIME.
+- [x] Добавить `pull_request` в CI-воркфлоу.
+- [x] Разобрать MIME-крайние случаи: `message/rfc822`, `.ics`, `winmail.dat`, S/MIME.
