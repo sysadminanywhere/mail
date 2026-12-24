@@ -327,4 +327,37 @@
   <data name="CacheClearFailed" xml:space="preserve"><value>Не удалось очистить кэш: {0}</value></data>
   <data name="OpenLogsFolder" xml:space="preserve"><value>Открыть папку логов</value></data>
   <data name="LogsOpenFailed" xml:space="preserve"><value>Не удалось открыть папку логов: {0}</value></data>
+  <data name="ShortcutHint" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="ReplyTooltip" xml:space="preserve"><value>Ответить (R)</value></data>
+  <data name="ReplyAllTooltip" xml:space="preserve"><value>Ответить всем (A)</value></data>
+  <data name="ForwardTooltip" xml:space="preserve"><value>Переслать (F)</value></data>
+  <data name="ArchiveTooltip" xml:space="preserve"><value>Архивировать (E)</value></data>
+  <data name="MoveMessageTooltip" xml:space="preserve"><value>Переместить в папку (Ctrl+M)</value></data>
+  <data name="DeleteTooltip" xml:space="preserve"><value>Удалить (Delete)</value></data>
+  <data name="RefreshTooltip" xml:space="preserve"><value>Обновить (F5)</value></data>
+  <data name="SearchTooltip" xml:space="preserve"><value>Поиск (/)</value></data>
+  <data name="NewMessageTooltip" xml:space="preserve"><value>Новое письмо (Ctrl+N)</value></data>
+  <data name="ReadOlderTooltip" xml:space="preserve"><value>Более раннее письмо (K)</value></data>
+  <data name="ReadNewerTooltip" xml:space="preserve"><value>Более позднее письмо (J)</value></data>
+  <data name="ShortcutsTooltip" xml:space="preserve"><value>Горячие клавиши (?)</value></data>
+  <data name="UndoTooltip" xml:space="preserve"><value>Отменить (Ctrl+Z)</value></data>
+  <data name="Undo" xml:space="preserve"><value>Отменить</value></data>
+  <data name="MessageArchived" xml:space="preserve"><value>Письмо перемещено в архив.</value></data>
+  <data name="MessageDeleted" xml:space="preserve"><value>Письмо перемещено в корзину.</value></data>
+  <data name="MessageRestored" xml:space="preserve"><value>Действие отменено.</value></data>
+  <data name="UndoMessageNotFound" xml:space="preserve"><value>Письмо восстановлено на сервере, но не найдено в исходной папке.</value></data>
+  <data name="ShortcutsTitle" xml:space="preserve"><value>Горячие клавиши</value></data>
+  <data name="ShortcutsHint" xml:space="preserve"><value>Сочетания работают, когда фокус не в поле ввода. В редакторе письма действуют его собственные сочетания.</value></data>
+  <data name="ShortcutsMessageActions" xml:space="preserve"><value>Чтение и действия с письмом</value></data>
+  <data name="ShortcutsNavigation" xml:space="preserve"><value>Навигация и просмотр</value></data>
+  <data name="ShortcutsSelection" xml:space="preserve"><value>Выбор нескольких писем</value></data>
+  <data name="ShortcutsComposition" xml:space="preserve"><value>Новые письма и редактор</value></data>
+  <data name="ShortcutsToggleRead" xml:space="preserve"><value>Переключить прочитано / непрочитано</value></data>
+  <data name="ShortcutsFlag" xml:space="preserve"><value>Поставить / снять флаг</value></data>
+  <data name="ShortcutsDeleteSelected" xml:space="preserve"><value>Переместить выбранные письма в корзину</value></data>
+  <data name="ShortcutsUndo" xml:space="preserve"><value>Отменить архивацию, перемещение или удаление</value></data>
+  <data name="ShortcutsZoomIn" xml:space="preserve"><value>Увеличить масштаб</value></data>
+  <data name="ShortcutsZoomOut" xml:space="preserve"><value>Уменьшить масштаб</value></data>
+  <data name="ShortcutsZoomReset" xml:space="preserve"><value>Сбросить масштаб</value></data>
+  <data name="ShortcutsCancelSelection" xml:space="preserve"><value>Отменить выбор</value></data>
 </root>

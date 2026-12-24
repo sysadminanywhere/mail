@@ -109,6 +109,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             await SyncDueAccountsAsync();
             await RetryOutboxIfDueAsync();
         };
+        _undoTimer.Tick += (_, _) => ClearUndo();
 
         LocalizationService.Instance.LanguageChanged += OnLanguageChanged;
         try
@@ -546,6 +547,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _indexLifetime.Cancel();
         _indexLifetime.Dispose();
         _syncTimer.Stop();
+        _undoTimer.Stop();
         foreach (var accountId in _idleWatchers.Keys.ToArray())
             StopMailChecking(accountId);
         LocalizationService.Instance.LanguageChanged -= OnLanguageChanged;

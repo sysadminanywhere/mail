@@ -61,10 +61,10 @@ public interface IMailService
         MessageSummary message,
         CancellationToken cancellationToken = default);
 
-    Task MoveMessagesAsync(MailAccount account, MailFolder source, MailFolder destination,
+    Task<IReadOnlyDictionary<uint, uint>> MoveMessagesAsync(MailAccount account, MailFolder source, MailFolder destination,
         IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default);
 
-    Task MoveMessageAsync(
+    Task<uint?> MoveMessageAsync(
         MailAccount account,
         MailFolder source,
         MailFolder destination,

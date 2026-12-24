@@ -327,4 +327,37 @@ Subject: {2}</value></data>
   <data name="CacheClearFailed" xml:space="preserve"><value>Could not clear the cache: {0}</value></data>
   <data name="OpenLogsFolder" xml:space="preserve"><value>Open logs folder</value></data>
   <data name="LogsOpenFailed" xml:space="preserve"><value>Could not open the logs folder: {0}</value></data>
+  <data name="ShortcutHint" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="ReplyTooltip" xml:space="preserve"><value>Reply (R)</value></data>
+  <data name="ReplyAllTooltip" xml:space="preserve"><value>Reply all (A)</value></data>
+  <data name="ForwardTooltip" xml:space="preserve"><value>Forward (F)</value></data>
+  <data name="ArchiveTooltip" xml:space="preserve"><value>Archive (E)</value></data>
+  <data name="MoveMessageTooltip" xml:space="preserve"><value>Move to folder (Ctrl+M)</value></data>
+  <data name="DeleteTooltip" xml:space="preserve"><value>Delete (Delete)</value></data>
+  <data name="RefreshTooltip" xml:space="preserve"><value>Refresh (F5)</value></data>
+  <data name="SearchTooltip" xml:space="preserve"><value>Search (/)</value></data>
+  <data name="NewMessageTooltip" xml:space="preserve"><value>New message (Ctrl+N)</value></data>
+  <data name="ReadOlderTooltip" xml:space="preserve"><value>Older message (K)</value></data>
+  <data name="ReadNewerTooltip" xml:space="preserve"><value>Newer message (J)</value></data>
+  <data name="ShortcutsTooltip" xml:space="preserve"><value>Keyboard shortcuts (?)</value></data>
+  <data name="UndoTooltip" xml:space="preserve"><value>Undo (Ctrl+Z)</value></data>
+  <data name="Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="MessageArchived" xml:space="preserve"><value>Message archived.</value></data>
+  <data name="MessageDeleted" xml:space="preserve"><value>Message moved to trash.</value></data>
+  <data name="MessageRestored" xml:space="preserve"><value>Action undone.</value></data>
+  <data name="UndoMessageNotFound" xml:space="preserve"><value>The message was restored on the server, but it could not be found in the original folder.</value></data>
+  <data name="ShortcutsTitle" xml:space="preserve"><value>Keyboard shortcuts</value></data>
+  <data name="ShortcutsHint" xml:space="preserve"><value>Shortcuts work when focus is not in a text field. In the message composer, use its own shortcuts.</value></data>
+  <data name="ShortcutsMessageActions" xml:space="preserve"><value>Reading and message actions</value></data>
+  <data name="ShortcutsNavigation" xml:space="preserve"><value>Navigation and view</value></data>
+  <data name="ShortcutsSelection" xml:space="preserve"><value>Selecting multiple messages</value></data>
+  <data name="ShortcutsComposition" xml:space="preserve"><value>New messages and composer</value></data>
+  <data name="ShortcutsToggleRead" xml:space="preserve"><value>Toggle read / unread</value></data>
+  <data name="ShortcutsFlag" xml:space="preserve"><value>Flag / remove flag</value></data>
+  <data name="ShortcutsDeleteSelected" xml:space="preserve"><value>Move selected messages to trash</value></data>
+  <data name="ShortcutsUndo" xml:space="preserve"><value>Undo archive, move or delete</value></data>
+  <data name="ShortcutsZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="ShortcutsZoomOut" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="ShortcutsZoomReset" xml:space="preserve"><value>Reset zoom</value></data>
+  <data name="ShortcutsCancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
 </root>

@@ -77,8 +77,17 @@ public sealed partial class MainViewModel
 
         var trash = _folders.Values.FirstOrDefault(
             f => f.AccountId == item.Account.Id && f.Role == FolderRole.Trash && f.Id != item.Folder.Id);
+        if (trash is not null)
+        {
+            await MoveToFolderAsync(item, trash, "MessageDeleted");
+            return;
+        }
 
-        await RemoveMessageAsync(item, () => _mailService.DeleteMessageAsync(item.Account, item.Folder, trash, item.Message));
+        if (await RemoveMessageAsync(item, () => _mailService.DeleteMessageAsync(item.Account, item.Folder, null, item.Message)))
+        {
+            ClearUndo();
+            StatusText = LocalizationService.Instance["MessageDeleted"];
+        }
     }
 
     [RelayCommand]
@@ -148,17 +157,29 @@ public sealed partial class MainViewModel
             return;
         }
 
-        await MoveToFolderAsync(item, target);
+        var statusKey = role == FolderRole.Archive ? "MessageArchived" : "MessageMoved";
+        await MoveToFolderAsync(item, target, statusKey, statusKey == "MessageMoved" ? target.FullName : null);
     }
 
-    internal async Task MoveToFolderAsync(MessageListItem item, MailFolder target)
+    internal Task MoveToFolderAsync(MessageListItem item, MailFolder target) =>
+        MoveToFolderAsync(item, target, "MessageMoved", target.FullName);
+
+    private async Task MoveToFolderAsync(
+        MessageListItem item, MailFolder target, string statusKey, string? statusArgument = null)
     {
+        var original = CloneMessage(item.Message);
+        uint? destinationUid = null;
         if (!await RemoveMessageAsync(
-            item, () => _mailService.MoveMessageAsync(item.Account, item.Folder, target, item.Message)))
+            item, async () =>
+            {
+                destinationUid = await _mailService.MoveMessageAsync(
+                    item.Account, item.Folder, target, item.Message);
+            }))
         {
             return;
         }
 
+        ClearUndo();
         var loc = LocalizationService.Instance;
         try
         {
@@ -169,6 +190,7 @@ public sealed partial class MainViewModel
                 UpdateBadges();
             }
 
+            destinationUid ??= await FindMovedMessageUidAsync(target, original);
             var selection = SelectedSidebarItem;
             if (selection?.Folder?.Id == target.Id ||
                 selection?.IsUnified == true && (target.Role == FolderRole.Inbox ||
@@ -177,12 +199,19 @@ public sealed partial class MainViewModel
                 await LoadMessagesAsync(preserveSelection: true);
             }
 
-            StatusText = loc.Format("MessageMoved", target.FullName);
+            StatusText = statusArgument is null ? loc[statusKey] : loc.Format(statusKey, statusArgument);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Moved a message but could not sync folder {Folder}", target.FullName);
             StatusText = loc.Format("MessageMovedSyncPending", target.FullName);
+        }
+        finally
+        {
+            if (destinationUid is uint uid)
+            {
+                SetUndo(new PendingMessageMove(item.Account, item.Folder, target, original, uid));
+            }
         }
     }
 

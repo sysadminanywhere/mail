@@ -166,6 +166,8 @@ public sealed partial class MainViewModel
                 : null;
             if (destination.HasValue && (targets is null || !IsSelecting || _disposed)) return;
 
+            ClearUndo();
+
             var movedTo = new Dictionary<long, (MailAccount Account, MailFolder Folder)>();
             foreach (var batch in batches)
             {

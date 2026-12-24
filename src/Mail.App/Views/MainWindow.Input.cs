@@ -41,12 +41,35 @@ public partial class MainWindow
             e.Handled = true;
             return;
         }
+        if (control && e.Key == Key.N)
+        {
+            vm.ComposeCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
         if (e.Source is Visual source && source.GetSelfAndVisualAncestors().Any(v => v is TextBox or ComboBox))
             return;
 
+        var symbol = e.KeySymbol;
+        if (e.KeyModifiers == KeyModifiers.None &&
+            (symbol == "/" || e.Key == Key.OemQuestion))
+        {
+            MailSearch.Focus();
+            MailSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyModifiers == KeyModifiers.Shift &&
+            (symbol == "?" || symbol is null && (e.Key == Key.OemQuestion || e.Key == Key.D7)))
+        {
+            _ = ShowShortcutsAsync();
+            e.Handled = true;
+            return;
+        }
+
         if (vm.ChangingSelection) return;
         if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None) vm.RefreshCommand.Execute(null);
-        else if (control && e.Key == Key.N) vm.ComposeCommand.Execute(null);
+        else if (control && e.Key == Key.Z && vm.CanUndoMessageAction) vm.UndoMessageActionCommand.Execute(null);
         else if (control && e.Key == Key.A && MessageList.IsKeyboardFocusWithin)
         {
             if (!vm.IsSelecting) vm.StartSelectionCommand.Execute(null);
@@ -61,7 +84,10 @@ public partial class MainWindow
         }
         else if (vm.ReadingMessage is not null)
         {
-            if (e.Key == Key.E && e.KeyModifiers == KeyModifiers.None) vm.ArchiveMessageCommand.Execute(null);
+            if (e.Key == Key.R && e.KeyModifiers == KeyModifiers.None) vm.ReplyCommand.Execute(null);
+            else if (e.Key == Key.A && e.KeyModifiers == KeyModifiers.None) vm.ReplyAllCommand.Execute(null);
+            else if (e.Key == Key.S && e.KeyModifiers == KeyModifiers.None) vm.ToggleFlagCommand.Execute(vm.ReadingMessage);
+            else if (e.Key == Key.E && e.KeyModifiers == KeyModifiers.None) vm.ArchiveMessageCommand.Execute(null);
             else if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.None) vm.ToggleReadCommand.Execute(null);
             else if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None) vm.ForwardCommand.Execute(null);
             else if (e.Key == Key.J && e.KeyModifiers == KeyModifiers.None) vm.ReadNewerMessageCommand.Execute(null);
@@ -73,7 +99,7 @@ public partial class MainWindow
                      (e.KeyModifiers == (command | KeyModifiers.Shift) && e.Key == Key.OemPlus)) vm.ZoomInCommand.Execute(null);
             else if (control && e.Key is Key.Subtract or Key.OemMinus) vm.ZoomOutCommand.Execute(null);
             else if (control && e.Key == Key.D0) vm.ResetZoomCommand.Execute(null);
-            else if (MessageList.IsKeyboardFocusWithin && e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+            else if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
                 vm.DeleteMessageCommand.Execute(vm.ReadingMessage);
             else return;
         }

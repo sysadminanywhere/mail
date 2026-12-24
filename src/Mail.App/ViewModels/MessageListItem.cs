@@ -14,9 +14,12 @@ public sealed partial class MessageListItem : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConversationAccessibleLabel))]
     [NotifyPropertyChangedFor(nameof(ReadToggleLabel))]
+    [NotifyPropertyChangedFor(nameof(ReadToggleTooltip))]
     private bool isUnread;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FlagToggleLabel))]
+    [NotifyPropertyChangedFor(nameof(FlagToggleTooltip))]
     private bool isFlagged;
 
     public MessageListItem(
@@ -111,6 +114,9 @@ public sealed partial class MessageListItem : ObservableObject
         OnPropertyChanged(nameof(AccountLabel));
         OnPropertyChanged(nameof(IsJunk));
         OnPropertyChanged(nameof(JunkToggleLabel));
+        OnPropertyChanged(nameof(ReadToggleTooltip));
+        OnPropertyChanged(nameof(FlagToggleLabel));
+        OnPropertyChanged(nameof(FlagToggleTooltip));
         OnPropertyChanged(nameof(FolderLabel));
         OnPropertyChanged(nameof(ConversationAccessibleLabel));
     }
@@ -119,6 +125,9 @@ public sealed partial class MessageListItem : ObservableObject
     public bool IsJunk => Folder.Role == FolderRole.Junk;
 
     public string ReadToggleLabel => LocalizationService.Instance[IsUnread ? "MarkRead" : "MarkUnread"];
+    public string ReadToggleTooltip => LocalizationService.Instance.Format("ShortcutHint", ReadToggleLabel, "V");
+    public string FlagToggleLabel => LocalizationService.Instance[IsFlagged ? "Unflag" : "Flag"];
+    public string FlagToggleTooltip => LocalizationService.Instance.Format("ShortcutHint", FlagToggleLabel, "S");
     public string JunkToggleLabel => LocalizationService.Instance[IsJunk ? "NotJunk" : "MarkJunk"];
 
     public string SenderText

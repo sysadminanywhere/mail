@@ -26,10 +26,13 @@ internal static partial class Program
 {
     private static async Task CheckKeyboardShortcutsAndDragAsync(SqliteMailStore store, MailAccount account)
     {
+        var loc = LocalizationService.Instance;
         var inbox = new MailFolder { AccountId = account.Id, FullName = "Keyboard INBOX", Role = FolderRole.Inbox };
         inbox.Id = await store.SaveFolderAsync(inbox);
         var archive = new MailFolder { AccountId = account.Id, FullName = "Keyboard Archive", Role = FolderRole.Archive };
         archive.Id = await store.SaveFolderAsync(archive);
+        var trash = new MailFolder { AccountId = account.Id, FullName = "Keyboard Trash", Role = FolderRole.Trash };
+        trash.Id = await store.SaveFolderAsync(trash);
 
         var date = DateTimeOffset.UtcNow.AddDays(-2);
         var m1 = await store.UpsertMessageAsync(new MessageSummary
@@ -83,10 +86,46 @@ internal static partial class Program
         await vm.ToggleReadCommand.ExecuteAsync(null);
         Check((await store.GetMessageAsync(m2))!.IsRead);
 
-        // E archives the reading message.
+        // E archives the reading message; Ctrl+Z restores it to the original folder.
+        var recorder = (PartialSync)(object)sync;
         await vm.ArchiveMessageCommand.ExecuteAsync(null);
         Check((await store.GetMessageAsync(m2)) is null);
         Check(vm.ReadingMessage is null);
+        Check(vm.CanUndoMessageAction && vm.StatusText == loc["MessageArchived"]);
+        Check(recorder.SingleMoves.Count == 1 && recorder.SingleMoves[0] == (inbox.Id, archive.Id, 502u));
+        var movedUid = 502u + 10_000;
+        await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = archive.Id, Uid = movedUid, Subject = "Second",
+            IsRead = true, Date = date.AddMinutes(-1),
+        });
+        await vm.UndoMessageActionCommand.ExecuteAsync(null);
+        Check(!vm.CanUndoMessageAction && vm.StatusText == loc["MessageRestored"]);
+        Check(recorder.SingleMoves.Count == 2 && recorder.SingleMoves[1] == (archive.Id, inbox.Id, movedUid));
+        var restored = (await store.GetMessagesAsync(inbox.Id, null)).Single(message => message.Subject == "Second");
+        Check(restored.Uid == movedUid + 10_000 && restored.Id != m2);
+        Check((await store.GetMessagesAsync(archive.Id, null)).Count == 0);
+        Check((await store.GetFolderAsync(inbox.Id))!.TotalCount == 3 && (await store.GetFolderAsync(archive.Id))!.TotalCount == 0);
+        Check(vm.Messages.Any(row => row.Message.Subject == "Second"));
+
+        // Delete moves the message to trash and can also be undone.
+        await vm.DeleteMessageCommand.ExecuteAsync(vm.Messages.Single(row => row.Message.Subject == "Second"));
+        Check((await store.GetMessageAsync(restored.Id)) is null);
+        Check(vm.CanUndoMessageAction && vm.StatusText == loc["MessageDeleted"]);
+        Check(recorder.SingleMoves.Count == 3 && recorder.SingleMoves[2] == (inbox.Id, trash.Id, restored.Uid));
+        var trashUid = restored.Uid + 10_000;
+        await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = trash.Id, Uid = trashUid, Subject = "Second",
+            IsRead = true, Date = date.AddMinutes(-1),
+        });
+        await vm.UndoMessageActionCommand.ExecuteAsync(null);
+        Check(!vm.CanUndoMessageAction && vm.StatusText == loc["MessageRestored"]);
+        Check(recorder.SingleMoves.Count == 4 && recorder.SingleMoves[3] == (trash.Id, inbox.Id, trashUid));
+        var restoredAgain = (await store.GetMessagesAsync(inbox.Id, null)).Single(message => message.Subject == "Second");
+        Check(restoredAgain.Uid == trashUid + 10_000);
+        Check((await store.GetMessagesAsync(trash.Id, null)).Count == 0);
+        Check((await store.GetFolderAsync(inbox.Id))!.TotalCount == 3 && (await store.GetFolderAsync(trash.Id))!.TotalCount == 0);
 
         // Re-open the first message and forward it (F).
         vm.ReadingMessage = vm.Messages.First(row => row.Message.Id == m1);
@@ -109,18 +148,23 @@ internal static partial class Program
 
         // Reading action tooltips describe what the toggle will do in the current state.
         var unreadRow = new MessageListItem(new MessageSummary { IsRead = false }, account, inbox, false);
-        Check(unreadRow.ReadToggleLabel == LocalizationService.Instance["MarkRead"]);
+        Check(unreadRow.ReadToggleLabel == loc["MarkRead"]);
+        Check(unreadRow.ReadToggleTooltip == loc.Format("ShortcutHint", loc["MarkRead"], "V"));
         unreadRow.SetRead(true);
-        Check(unreadRow.ReadToggleLabel == LocalizationService.Instance["MarkUnread"]);
+        Check(unreadRow.ReadToggleLabel == loc["MarkUnread"]);
+        var flaggedRow = new MessageListItem(new MessageSummary { IsFlagged = true }, account, inbox, false);
+        Check(flaggedRow.FlagToggleTooltip == loc.Format("ShortcutHint", loc["Unflag"], "S"));
         var junkRow = new MessageListItem(new MessageSummary(), account,
             new MailFolder { AccountId = account.Id, FullName = "Tooltip Junk", Role = FolderRole.Junk }, false);
-        Check(junkRow.JunkToggleLabel == LocalizationService.Instance["NotJunk"]);
+        Check(junkRow.JunkToggleLabel == loc["NotJunk"]);
         var notJunkRow = new MessageListItem(new MessageSummary(), account, inbox, false);
-        Check(notJunkRow.JunkToggleLabel == LocalizationService.Instance["MarkJunk"]);
+        Check(notJunkRow.JunkToggleLabel == loc["MarkJunk"]);
+        Check(loc["ShortcutsTitle"].Length > 0 && loc["UndoTooltip"].Contains("Ctrl+Z"));
 
         await store.DeleteMessageAsync(m1);
         await store.DeleteMessageAsync(m3);
-        Console.WriteLine("Keyboard shortcuts (read toggle, archive, forward) and drag-over state passed.");
+        await store.DeleteMessageAsync(restoredAgain.Id);
+        Console.WriteLine("Keyboard shortcuts (read toggle, archive, undo/delete, forward) and drag-over state passed.");
     }
     private static void CheckAttachmentPreview(string directory)
     {

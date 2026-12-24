@@ -231,4 +231,24 @@ public partial class MainWindow : Window
         UpdateNotification.IsVisible = false;
         await viewModel.OpenUpdateSettingsAsync();
     }
+
+    private bool _shortcutsOpen;
+
+    private async void OnOpenShortcuts(object? sender, RoutedEventArgs e) => await ShowShortcutsAsync();
+
+    private async Task ShowShortcutsAsync()
+    {
+        if (_shortcutsOpen)
+            return;
+
+        _shortcutsOpen = true;
+        try
+        {
+            await new ShortcutsWindow().ShowDialog(this);
+        }
+        finally
+        {
+            _shortcutsOpen = false;
+        }
+    }
 }

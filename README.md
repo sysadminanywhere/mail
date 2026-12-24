@@ -13,6 +13,7 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 - **Write formatted emails.** Add links, lists, and attachments, save local drafts, and set a formatted signature for each account.
 - **Recover work in progress.** Changes are saved locally every 15 seconds. After an interruption, reopen the message from Local drafts. Saving copies attachments into the app's data folder. Discarding changes restores the draft you opened or removes a new autosave.
 - **Undo send.** Cancel within five seconds to continue editing before SMTP submission.
+- **Undo message actions.** If you archive, move, or delete a message to Trash by mistake, restore it to its original folder within ten seconds using the Undo button in the status bar or Ctrl+Z. Permanent deletion from Trash cannot be undone.
 - **Manage local storage.** On startup, Mail removes cached attachment files older than 30 days when no stored message or draft references them.
 - **Control external images.** Mail blocks remote images by default. Allow them for an individual message or a trusted sender.
 - **Keep track of new mail.** See unread counts and get notifications while Mail is running. On Windows, new mail appears under the name **Mail** with the app icon. Use the app in English or Russian with a light or dark theme.
@@ -67,18 +68,23 @@ Enable **Compact list** in Settings to hide preview lines. Use the reading pane 
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+N | New message |
-| Ctrl+F | Focus search |
-| F5 | Refresh mail |
-| Ctrl+R / Ctrl+Shift+R | Reply / reply all |
+| R / A / F | Reply / reply all / forward the open message |
+| S | Flag or unflag the open message |
+| V | Mark the open message read or unread |
+| E | Archive the open message |
 | Ctrl+M | Move the open message |
+| Delete | Delete the open message or move selected messages to Trash |
+| Ctrl+Z | Undo the last archive, move, or delete |
+| J / K | Open the next newer / older message in a conversation |
+| Ctrl+N | New message |
+| Ctrl+F or / | Focus search |
+| F5 | Refresh mail |
 | Ctrl+A in the list | Select all matching messages |
-| Delete in the list | Delete the current message or move selected messages to Trash |
 | Esc in selection mode | Leave selection mode |
-| Ctrl+Z | Cancel a pending move or deletion |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
+| ? | Show the keyboard shortcut reference |
 
-On macOS use Command in place of Ctrl. Editing fields keep their normal text shortcuts.
+On macOS use Command in place of Ctrl. Editing fields keep their normal text shortcuts. Press `?` or click the question-mark button in the folder pane to open the full shortcut reference.
 
 ## Performance tests
 

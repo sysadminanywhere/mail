@@ -77,18 +77,19 @@ public sealed partial class ImapMailService
         }
     }
 
-    public async Task MoveMessageAsync(
+    public async Task<uint?> MoveMessageAsync(
         MailAccount account,
         MailFolder source,
         MailFolder destination,
         MessageSummary message,
         CancellationToken cancellationToken = default)
     {
-        await MoveMessagesAsync(account, source, destination, [message], cancellationToken);
+        var uidMap = await MoveMessagesAsync(account, source, destination, [message], cancellationToken);
+        return uidMap.TryGetValue(message.Uid, out var destinationUid) ? destinationUid : null;
     }
 
-    public async Task MoveMessagesAsync(MailAccount account, MailFolder source, MailFolder destination,
-        IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyDictionary<uint, uint>> MoveMessagesAsync(MailAccount account, MailFolder source,
+        MailFolder destination, IReadOnlyList<MessageSummary> messages, CancellationToken cancellationToken = default)
     {
         if (source.AccountId != account.Id || destination.AccountId != account.Id ||
             messages.Count == 0 || messages.Any(message => message.AccountId != account.Id || message.FolderId != source.Id) ||
@@ -108,7 +109,14 @@ public sealed partial class ImapMailService
         await sourceFolder.OpenAsync(FolderAccess.ReadWrite, cancellationToken);
         EnsureCurrentUidValidity(source, sourceFolder);
         var uids = messages.Select(message => new UniqueId(message.Uid)).ToArray();
-        await sourceFolder.MoveToAsync(uids, destinationFolder, cancellationToken);
+        var moved = await sourceFolder.MoveToAsync(uids, destinationFolder, cancellationToken);
+        var mapping = new Dictionary<uint, uint>();
+        for (var index = 0; index < moved.Count && index < moved.Source.Count && index < moved.Destination.Count; index++)
+        {
+            mapping[moved.Source[index].Id] = moved.Destination[index].Id;
+        }
+
+        return mapping;
     }
 
     private static void EnsureCurrentUidValidity(MailFolder cached, IMailFolder server)

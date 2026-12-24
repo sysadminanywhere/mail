@@ -57,11 +57,23 @@ public class PartialSync : DispatchProxy
     public Guid? FailingAccount { get; set; }
     public List<uint[]> Batches { get; } = [];
     public List<(long Target, long[] Ids)> Moves { get; } = [];
+    public List<(long Source, long Target, uint Uid)> SingleMoves { get; } = [];
 
-    private Task ApplyMove(object?[] args)
+    private Task<IReadOnlyDictionary<uint, uint>> ApplyMove(object?[] args)
     {
-        Moves.Add((((MailFolder)args[2]!).Id, ((MessageSummary[])args[3]!).Select(m => m.Id).ToArray()));
-        return Task.CompletedTask;
+        var messages = (MessageSummary[])args[3]!;
+        Moves.Add((((MailFolder)args[2]!).Id, messages.Select(m => m.Id).ToArray()));
+        return Task.FromResult<IReadOnlyDictionary<uint, uint>>(
+            messages.ToDictionary(message => message.Uid, message => message.Uid + 10_000));
+    }
+
+    private Task<uint?> ApplySingleMove(object?[] args)
+    {
+        var source = (MailFolder)args[1]!;
+        var target = (MailFolder)args[2]!;
+        var message = (MessageSummary)args[3]!;
+        SingleMoves.Add((source.Id, target.Id, message.Uid));
+        return Task.FromResult<uint?>(message.Uid + 10_000);
     }
 
     private Task ApplyBatch(object?[] args)
@@ -74,9 +86,10 @@ public class PartialSync : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
         method?.Name == nameof(IMailService.MoveMessagesAsync) ? ApplyMove(args!) :
+        method?.Name == nameof(IMailService.MoveMessageAsync) ? ApplySingleMove(args!) :
         method?.Name == nameof(IMailService.ChangeStateAsync) ? ApplyBatch(args!) :
         method?.Name is nameof(IMailService.SetFlaggedAsync) or nameof(IMailService.SetReadAsync)
-            or nameof(IMailService.DeleteMessageAsync) or nameof(IMailService.MoveMessageAsync) or nameof(IMailService.SyncFolderAsync)
+            or nameof(IMailService.DeleteMessageAsync) or nameof(IMailService.SyncFolderAsync)
             ? Task.CompletedTask
             : method?.Name == nameof(IMailService.SyncAccountAsync)
             ? Task.FromResult(new AccountSyncResult(0, ["Archive"]))
