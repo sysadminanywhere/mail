@@ -346,6 +346,7 @@ Subject: {2}</value></data>
   <data name="MessageDeleted" xml:space="preserve"><value>Message moved to trash.</value></data>
   <data name="MessageRestored" xml:space="preserve"><value>Action undone.</value></data>
   <data name="UndoMessageNotFound" xml:space="preserve"><value>The message was restored on the server, but it could not be found in the original folder.</value></data>
+  <data name="UndoPartial" xml:space="preserve"><value>Some actions could not be undone.</value></data>
   <data name="ShortcutsTitle" xml:space="preserve"><value>Keyboard shortcuts</value></data>
   <data name="ShortcutsHint" xml:space="preserve"><value>Shortcuts work when focus is not in a text field. In the message composer, use its own shortcuts.</value></data>
   <data name="ShortcutsMessageActions" xml:space="preserve"><value>Reading and message actions</value></data>

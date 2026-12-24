@@ -346,6 +346,7 @@
   <data name="MessageDeleted" xml:space="preserve"><value>Письмо перемещено в корзину.</value></data>
   <data name="MessageRestored" xml:space="preserve"><value>Действие отменено.</value></data>
   <data name="UndoMessageNotFound" xml:space="preserve"><value>Письмо восстановлено на сервере, но не найдено в исходной папке.</value></data>
+  <data name="UndoPartial" xml:space="preserve"><value>Не удалось отменить часть действий.</value></data>
   <data name="ShortcutsTitle" xml:space="preserve"><value>Горячие клавиши</value></data>
   <data name="ShortcutsHint" xml:space="preserve"><value>Сочетания работают, когда фокус не в поле ввода. В редакторе письма действуют его собственные сочетания.</value></data>
   <data name="ShortcutsMessageActions" xml:space="preserve"><value>Чтение и действия с письмом</value></data>

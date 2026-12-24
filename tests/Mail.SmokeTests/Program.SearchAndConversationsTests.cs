@@ -400,11 +400,36 @@ internal static partial class Program
         Check(await store.GetMessageAsync(other) is not null && vm.Messages.Single().Message.Id == other);
         Check((await store.GetFolderAsync(inbox.Id))!.UnreadCount == 0);
 
-        foreach (var id in new[] { sentOnly, unrelated, other })
+        // Undoing a batch move restores every message to its original folder.
+        Check(vm.CanUndoMessageAction);
+        await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = archive.Id, Uid = 10104, MessageId = "independent@example.test",
+            FromAddress = "independent@example.test", Subject = "Conversation fixture", Date = date, IsRead = true,
+        });
+        await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = archive.Id, Uid = 10107, MessageId = "second@example.test",
+            FromAddress = "second@example.test", Subject = "Conversation fixture", Date = date, IsRead = true,
+        });
+        await vm.UndoMessageActionCommand.ExecuteAsync(null);
+        Check(!vm.CanUndoMessageAction && vm.StatusText == LocalizationService.Instance["MessageRestored"]);
+        Check(recorder.MoveCalls.Count == 2);
+        Check(recorder.MoveCalls[1].Source == archive.Id && recorder.MoveCalls[1].Target == inbox.Id);
+        Check(recorder.MoveCalls[1].Uids.ToHashSet().SetEquals([10104u, 10107u]));
+        var restoredInbox = (await store.GetMessagesAsync(inbox.Id, null))
+            .Where(message => message.Uid is 20104 or 20107).ToArray();
+        Check(restoredInbox.Length == 2 &&
+              restoredInbox.Any(message => message.MessageId == "independent@example.test") &&
+              restoredInbox.Any(message => message.MessageId == "second@example.test"));
+        Check((await store.GetMessagesAsync(archive.Id, null)).Count == 0);
+        Check(vm.Messages.Count(row => row.Account.Id == account.Id) == 2);
+
+        foreach (var id in new[] { sentOnly, unrelated, other }.Concat(restoredInbox.Select(message => message.Id)))
             await store.DeleteMessageAsync(id);
         await store.DeleteAccountAsync(otherAccount.Id);
         await store.DeleteCachedFoldersAsync(account.Id, [archive.Id]);
-        Console.WriteLine("Conversations support search, navigation, deletion, archiving, and configurable grouping.");
+        Console.WriteLine("Conversations support search, navigation, deletion, archiving, undo and configurable grouping.");
 
         async Task<long> AddMessage(MailFolder folder, uint uid, string id, string? references, DateTimeOffset sentAt,
             string preview = "", string subject = "Conversation fixture") => await store.UpsertMessageAsync(new MessageSummary

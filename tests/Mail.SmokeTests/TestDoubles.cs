@@ -57,12 +57,16 @@ public class PartialSync : DispatchProxy
     public Guid? FailingAccount { get; set; }
     public List<uint[]> Batches { get; } = [];
     public List<(long Target, long[] Ids)> Moves { get; } = [];
+    public List<(long Source, long Target, uint[] Uids)> MoveCalls { get; } = [];
     public List<(long Source, long Target, uint Uid)> SingleMoves { get; } = [];
 
     private Task<IReadOnlyDictionary<uint, uint>> ApplyMove(object?[] args)
     {
+        var source = (MailFolder)args[1]!;
+        var target = (MailFolder)args[2]!;
         var messages = (MessageSummary[])args[3]!;
-        Moves.Add((((MailFolder)args[2]!).Id, messages.Select(m => m.Id).ToArray()));
+        Moves.Add((target.Id, messages.Select(m => m.Id).ToArray()));
+        MoveCalls.Add((source.Id, target.Id, messages.Select(m => m.Uid).ToArray()));
         return Task.FromResult<IReadOnlyDictionary<uint, uint>>(
             messages.ToDictionary(message => message.Uid, message => message.Uid + 10_000));
     }

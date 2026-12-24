@@ -149,6 +149,73 @@ public sealed partial class MainViewModel
         }
     }
 
+    private async Task<IReadOnlyList<PendingMessageMove>> ResolveBatchUndoAsync(
+        IReadOnlyList<PendingBatchMove> batches)
+    {
+        var resolved = new List<PendingMessageMove>();
+        var targetCache = new Dictionary<long, IReadOnlyList<MessageSummary>>();
+        var usedByTarget = new Dictionary<long, HashSet<uint>>();
+        foreach (var batch in batches)
+        {
+            if (!usedByTarget.TryGetValue(batch.Destination.Id, out var used))
+            {
+                used = [];
+                usedByTarget[batch.Destination.Id] = used;
+            }
+
+            var destinationUids = new uint?[batch.Messages.Count];
+            for (var index = 0; index < batch.Messages.Count; index++)
+            {
+                var original = batch.Messages[index];
+                if (batch.DestinationUids.TryGetValue(original.Uid, out var mapped) && mapped != 0 && used.Add(mapped))
+                {
+                    destinationUids[index] = mapped;
+                }
+            }
+
+            if (destinationUids.Any(uid => uid is null))
+            {
+                if (!targetCache.TryGetValue(batch.Destination.Id, out var candidates))
+                {
+                    candidates = await _store.GetMessagesAsync(batch.Destination.Id, null);
+                    targetCache[batch.Destination.Id] = candidates;
+                }
+
+                for (var index = 0; index < batch.Messages.Count; index++)
+                {
+                    if (destinationUids[index] is not null)
+                    {
+                        continue;
+                    }
+
+                    var match = FindMatchingMessage(
+                        candidates.Where(candidate => !used.Contains(candidate.Uid)), batch.Messages[index]);
+                    if (match is null)
+                    {
+                        destinationUids[index] = null;
+                        break;
+                    }
+
+                    used.Add(match.Uid);
+                    destinationUids[index] = match.Uid;
+                }
+            }
+
+            if (destinationUids.Any(uid => uid is null))
+            {
+                continue;
+            }
+
+            for (var index = 0; index < batch.Messages.Count; index++)
+            {
+                resolved.Add(new PendingMessageMove(
+                    batch.Account, batch.Source, batch.Destination, batch.Messages[index], destinationUids[index]!.Value));
+            }
+        }
+
+        return resolved;
+    }
+
     private async Task RunBatchAsync(MessageStateChange? change, FolderRole? destination)
     {
         if (!IsSelecting || ChangingSelection || !HasCheckedMessages) return;
@@ -169,6 +236,7 @@ public sealed partial class MainViewModel
             ClearUndo();
 
             var movedTo = new Dictionary<long, (MailAccount Account, MailFolder Folder)>();
+            var pendingBatches = new List<PendingBatchMove>();
             foreach (var batch in batches)
             {
                 var first = batch.First();
@@ -179,9 +247,11 @@ public sealed partial class MainViewModel
                     {
                         var target = targets[first.Account.Id];
                         var messages = batch.Select(item => item.Message).ToArray();
-                        await _mailService.MoveMessagesAsync(first.Account, first.Folder, target, messages);
+                        var snapshots = batch.Select(item => CloneMessage(item.Message)).ToArray();
+                        var moved = await _mailService.MoveMessagesAsync(first.Account, first.Folder, target, messages);
                         movedTo[target.Id] = (first.Account, target);
                         completed += await Task.Run(() => _store.RemoveMovedMessagesAsync(first.Folder, ids));
+                        pendingBatches.Add(new PendingBatchMove(first.Account, first.Folder, target, snapshots, moved));
                     }
                     else if (change is { } state)
                     {
@@ -211,7 +281,22 @@ public sealed partial class MainViewModel
                     _logger.LogWarning(ex, "Destination folder sync pending for {FolderId}", folder.Id);
                 }
             }
-            if (movedTo.Count > 0) ScheduleIndexUpdate();
+            if (movedTo.Count > 0)
+            {
+                ScheduleIndexUpdate();
+                try
+                {
+                    var pendingMoves = await ResolveBatchUndoAsync(pendingBatches);
+                    if (pendingMoves.Count > 0)
+                    {
+                        SetUndo(pendingMoves);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not prepare undo for the batch action");
+                }
+            }
             UpdateBadges();
             EndSelection();
             StatusText = loc.Format(completed == total ? "BatchDone" : "BatchPartial", completed, total);

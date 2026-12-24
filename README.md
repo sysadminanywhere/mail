@@ -13,7 +13,7 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 - **Write formatted emails.** Add links, lists, and attachments, save local drafts, and set a formatted signature for each account.
 - **Recover work in progress.** Changes are saved locally every 15 seconds. After an interruption, reopen the message from Local drafts. Saving copies attachments into the app's data folder. Discarding changes restores the draft you opened or removes a new autosave.
 - **Undo send.** Cancel within five seconds to continue editing before SMTP submission.
-- **Undo message actions.** If you archive, move, or delete a message to Trash by mistake, restore it to its original folder within ten seconds using the Undo button in the status bar or Ctrl+Z. Permanent deletion from Trash cannot be undone.
+- **Undo message actions.** If you archive, move, or delete one or more messages to Trash by mistake, restore them to their original folders within ten seconds using the Undo button in the status bar or Ctrl+Z. Permanent deletion from Trash cannot be undone.
 - **Manage local storage.** On startup, Mail removes cached attachment files older than 30 days when no stored message or draft references them.
 - **Control external images.** Mail blocks remote images by default. Allow them for an individual message or a trusted sender.
 - **Keep track of new mail.** See unread counts and get notifications while Mail is running. On Windows, new mail appears under the name **Mail** with the app icon. Use the app in English or Russian with a light or dark theme.
