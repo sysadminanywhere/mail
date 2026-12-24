@@ -212,6 +212,23 @@ internal static partial class Program
             Check(vm.SelectedSidebarItem?.IsUnified == true && vm.IsFolderSelected == false);
             Check(vm.SidebarItems.All(item => item.Folder?.Id != projects.Id));
             Check(vm.StatusText == loc["FolderDeleted"]);
+
+            var duplicateJunk = new MailFolder
+            {
+                AccountId = foldersAccount.Id, FullName = "Spam", DisplayName = "Spam", Role = FolderRole.Junk,
+            };
+            duplicateJunk.Id = await store.SaveFolderAsync(duplicateJunk);
+            await (Task)reload.Invoke(vm, new object?[] { false, duplicateJunk.Id, null })!;
+            Check(vm.SelectedSidebarItem?.Folder?.Id == duplicateJunk.Id);
+            Check(vm.DeleteFolderCommand.CanExecute(null));
+            Check(vm.SidebarItems.Single(item => item.Folder?.Id == duplicateJunk.Id).Title == "Spam");
+            confirmResult = true;
+            await vm.DeleteFolderCommand.ExecuteAsync(null);
+            Check(probe.Calls.Last() is { Method: nameof(IMailService.DeleteFolderAsync) } duplicateJunkCall &&
+                duplicateJunkCall.Folder.Id == duplicateJunk.Id);
+            Check(await store.GetFolderAsync(duplicateJunk.Id) is null);
+            await (Task)reload.Invoke(vm, new object?[] { false, junk.Id, null })!;
+            Check(vm.SelectedSidebarItem?.Folder?.Id == junk.Id && !vm.DeleteFolderCommand.CanExecute(null));
         }
         finally
         {

@@ -71,14 +71,25 @@ public sealed partial class ImapMailService
     public async Task DeleteFolderAsync(MailAccount account, MailFolder folder,
         CancellationToken cancellationToken = default)
     {
-        if (folder.AccountId != account.Id || folder.Role != FolderRole.Other)
+        if (folder.AccountId != account.Id)
         {
             throw new InvalidOperationException("Select a regular folder in this account.");
         }
 
+        var isDuplicateSpecial = false;
+        if (folder.Role != FolderRole.Other)
+        {
+            var folders = await _store.GetFoldersAsync(account.Id, cancellationToken);
+            isDuplicateSpecial = folders.Count(candidate => candidate.Role == folder.Role) > 1;
+            if (!isDuplicateSpecial)
+            {
+                throw new InvalidOperationException("Select a regular folder in this account.");
+            }
+        }
+
         using var client = await ConnectImapAsync(account, cancellationToken);
         var serverFolder = client.GetFolder(folder.FullName);
-        if (DetectRole(serverFolder) != FolderRole.Other)
+        if (!isDuplicateSpecial && DetectRole(serverFolder) != FolderRole.Other)
         {
             throw new InvalidOperationException("The server marks this folder as a special folder.");
         }

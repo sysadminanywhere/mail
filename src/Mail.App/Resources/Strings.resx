@@ -228,6 +228,8 @@ Subject: {2}</value></data>
   <data name="RemoteImagesShown" xml:space="preserve"><value>External images loaded.</value></data>
   <data name="RemoteImagesUnavailable" xml:space="preserve"><value>Some external images could not be loaded.</value></data>
   <data name="ShowRemoteImages" xml:space="preserve"><value>Show images</value></data>
+  <data name="TrustedRemoteImages" xml:space="preserve"><value>External images from these senders</value></data>
+  <data name="TrustedRemoteImagesEmpty" xml:space="preserve"><value>No trusted senders yet.</value></data>
   <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Message sent, but a copy could not be saved to Sent.</value></data>
   <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Save your changes as a draft before closing?</value></data>
   <data name="UseSslHint" xml:space="preserve"><value>Enable TLS immediately. If unchecked, the server must support STARTTLS.</value></data>

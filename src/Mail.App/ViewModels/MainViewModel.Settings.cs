@@ -21,6 +21,48 @@ namespace Mail.App.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    public ObservableCollection<string> TrustedRemoteImageSenders { get; } = [];
+
+    public bool HasTrustedRemoteImageSenders => TrustedRemoteImageSenders.Count > 0;
+
+    [RelayCommand]
+    private void RemoveTrustedRemoteImageSender(string? sender)
+    {
+        if (string.IsNullOrWhiteSpace(sender))
+        {
+            return;
+        }
+
+        if (!AppSettings.Current.RemoteImageSenders.Remove(sender.Trim()))
+        {
+            return;
+        }
+
+        AppSettings.Save();
+        TrustedRemoteImageSenders.Remove(sender);
+        OnPropertyChanged(nameof(HasTrustedRemoteImageSenders));
+        if (ReadingMessage is { } item &&
+            string.Equals(item.Message.FromAddress.Trim(), sender.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            CancelRemoteImageLoad();
+            _remoteImageData.Clear();
+            RemoteImageSenderTrusted = false;
+            RemoteImagesLoaded = false;
+            RemoteImageStatus = LocalizationService.Instance["RemoteImagesBlocked"];
+            RenderReadingBody();
+        }
+    }
+
+    private void RefreshTrustedRemoteImageSenders()
+    {
+        TrustedRemoteImageSenders.Clear();
+        foreach (var sender in AppSettings.Current.RemoteImageSenders.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
+        {
+            TrustedRemoteImageSenders.Add(sender);
+        }
+        OnPropertyChanged(nameof(HasTrustedRemoteImageSenders));
+    }
+
     [RelayCommand]
     private Task OpenSettingsAsync() => ShowSettingsAsync(showUpdates: false);
 
@@ -30,6 +72,7 @@ public sealed partial class MainViewModel
     {
         SettingsAccount = SettingsAccounts.FirstOrDefault(account => account.Id == GetCurrentAccount()?.Id)
                           ?? SettingsAccounts.FirstOrDefault();
+        RefreshTrustedRemoteImageSenders();
         await RefreshCacheSizeAsync();
         await new SettingsWindow(this, showUpdates).ShowDialog(App.MainWindow);
     }

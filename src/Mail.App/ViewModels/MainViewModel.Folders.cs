@@ -72,8 +72,14 @@ public sealed partial class MainViewModel
         }, "FolderRenamed", name);
     }
 
+    private bool IsDuplicateFolder(MailFolder folder) =>
+        folder.Role != FolderRole.Other &&
+        _folders.Values.Count(candidate =>
+            candidate.AccountId == folder.AccountId && candidate.Role == folder.Role) > 1;
+
     private bool CanDeleteFolder() => !IsSyncing &&
-        SelectedSidebarItem is { Account.IsEnabled: true, Folder.Role: FolderRole.Other };
+        SelectedSidebarItem is { Account.IsEnabled: true, Folder: { } folder } &&
+        (folder.Role == FolderRole.Other || IsDuplicateFolder(folder));
 
     public bool IsSpecialFolderSelected =>
         SelectedSidebarItem?.Folder?.Role is FolderRole.Trash or FolderRole.Junk;

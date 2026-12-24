@@ -232,6 +232,24 @@ public partial class MainWindow : Window
         await viewModel.OpenUpdateSettingsAsync();
     }
 
+    private async void OnShowRemoteImages(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+            await viewModel.ShowRemoteImagesCommand.ExecuteAsync(null);
+    }
+
+    private async void OnAlwaysShowRemoteImages(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+            await viewModel.AlwaysShowRemoteImagesCommand.ExecuteAsync(null);
+    }
+
+    private void OnBlockRemoteImageSender(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+            viewModel.BlockRemoteImageSenderCommand.Execute(null);
+    }
+
     private bool _shortcutsOpen;
 
     private async void OnOpenShortcuts(object? sender, RoutedEventArgs e) => await ShowShortcutsAsync();

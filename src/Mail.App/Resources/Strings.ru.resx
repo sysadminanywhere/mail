@@ -228,6 +228,8 @@
   <data name="RemoteImagesShown" xml:space="preserve"><value>Внешние изображения загружены.</value></data>
   <data name="RemoteImagesUnavailable" xml:space="preserve"><value>Не удалось загрузить все внешние изображения.</value></data>
   <data name="ShowRemoteImages" xml:space="preserve"><value>Показать изображения</value></data>
+  <data name="TrustedRemoteImages" xml:space="preserve"><value>Внешние изображения от этих отправителей</value></data>
+  <data name="TrustedRemoteImagesEmpty" xml:space="preserve"><value>Пока нет разрешённых отправителей.</value></data>
   <data name="MessageSentWithoutCopy" xml:space="preserve"><value>Письмо отправлено, но сохранить копию в «Отправленных» не удалось.</value></data>
   <data name="UnsavedMessagePrompt" xml:space="preserve"><value>Сохранить изменения в черновик перед закрытием?</value></data>
   <data name="UseSslHint" xml:space="preserve"><value>Включить TLS сразу. Без этой галочки сервер должен поддерживать STARTTLS.</value></data>

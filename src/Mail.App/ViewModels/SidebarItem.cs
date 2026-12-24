@@ -73,12 +73,14 @@ public sealed partial class SidebarItem : ObservableObject
         Unread = unread,
     };
 
-    public static SidebarItem CreateFolder(MailAccount account, MailFolder folder)
+    public static SidebarItem CreateFolder(MailAccount account, MailFolder folder, bool showFullName = false)
     {
         return new SidebarItem
         {
             Kind = SidebarItemKind.Folder,
-            Title = LocalizationService.Instance.GetFolderLabel(folder),
+            Title = showFullName && !string.IsNullOrWhiteSpace(folder.FullName)
+                ? folder.FullName
+                : LocalizationService.Instance.GetFolderLabel(folder),
             Account = account,
             Folder = folder,
             Unread = folder.UnreadCount,

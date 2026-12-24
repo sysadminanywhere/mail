@@ -77,8 +77,14 @@ public sealed partial class MainViewModel
             return Task.CompletedTask;
         }
 
-        AppSettings.Current.RemoteImageSenders.Add(item.Message.FromAddress.Trim());
+        var sender = item.Message.FromAddress.Trim();
+        AppSettings.Current.RemoteImageSenders.Add(sender);
         AppSettings.Save();
+        if (!TrustedRemoteImageSenders.Contains(sender, StringComparer.OrdinalIgnoreCase))
+        {
+            TrustedRemoteImageSenders.Add(sender);
+            OnPropertyChanged(nameof(HasTrustedRemoteImageSenders));
+        }
         RemoteImageSenderTrusted = true;
         return ShowRemoteImagesAsync();
     }
@@ -92,6 +98,13 @@ public sealed partial class MainViewModel
         }
 
         AppSettings.Save();
+        var sender = item.Message.FromAddress.Trim();
+        var trusted = TrustedRemoteImageSenders.FirstOrDefault(s => string.Equals(s, sender, StringComparison.OrdinalIgnoreCase));
+        if (trusted is not null)
+        {
+            TrustedRemoteImageSenders.Remove(trusted);
+            OnPropertyChanged(nameof(HasTrustedRemoteImageSenders));
+        }
         CancelRemoteImageLoad();
         _remoteImageData.Clear();
         RemoteImageSenderTrusted = false;

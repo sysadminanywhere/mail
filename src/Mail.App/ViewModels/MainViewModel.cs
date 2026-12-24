@@ -184,13 +184,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private string messageHtml = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRemoteImagesPrompt))]
     private bool hasRemoteImages;
 
     [ObservableProperty]
     private bool isLoadingRemoteImages;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRemoteImagesPrompt))]
     private bool remoteImagesLoaded;
+
+    public bool ShowRemoteImagesPrompt => HasRemoteImages && !RemoteImagesLoaded;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanAlwaysShowRemoteImages))]

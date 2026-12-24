@@ -215,15 +215,15 @@
                     </ListBox.Styles>
                 </ListBox>
                 <Border Grid.Row="3" Margin="8,6,8,0" Padding="0,8,0,0" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,1,0,0">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Refresh}" Command="{Binding RefreshCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc RefreshTooltip}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <Button Classes="quiet" Width="32" Height="32" Padding="0" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Refresh}" Command="{Binding RefreshCommand}" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc RefreshTooltip}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Refresh}" />
                         </Button>
-                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc LocalDrafts}" Command="{Binding OpenDraftsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc LocalDrafts}">
+                        <Button Classes="quiet" Width="32" Height="32" Padding="0" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc LocalDrafts}" Command="{Binding OpenDraftsCommand}" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc LocalDrafts}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Draft}" />
                         </Button>
-                        <Button Classes="quiet" Width="32" Height="32" Margin="0,0,2,0" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc ShortcutsTitle}" Click="OnOpenShortcuts" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ShortcutsTooltip}" Content="?" FontWeight="SemiBold" />
-                        <Button Classes="quiet" AutomationProperties.Name="{loc:Loc Settings}" Command="{Binding OpenSettingsCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Settings}">
+                        <Button Classes="quiet" Width="32" Height="32" Padding="0" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc ShortcutsTitle}" Click="OnOpenShortcuts" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ShortcutsTooltip}" Content="?" FontSize="14" FontWeight="SemiBold" />
+                        <Button Classes="quiet" Width="32" Height="32" Padding="0" MinWidth="0" MinHeight="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Settings}" Command="{Binding OpenSettingsCommand}" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Settings}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Settings}" />
                         </Button>
                     </StackPanel>
@@ -319,12 +319,6 @@
                                 <Button Classes="quiet" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc ClearSearch}" Command="{Binding ClearSearchCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" IsVisible="{Binding HasSearchText}" ToolTip.Tip="{loc:Loc ClearSearch}">
                                     <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Close}" Width="12" Height="12" />
                                 </Button>
-                                <ToggleButton Classes="quiet" IsChecked="{Binding IsFlaggedFilterActive, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" ToolTip.Tip="{loc:Loc IsFlagged}">
-                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Spam}" />
-                                </ToggleButton>
-                                <ToggleButton Classes="quiet" IsChecked="{Binding IsUnflaggedFilterActive, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" ToolTip.Tip="{loc:Loc IsUnflagged}">
-                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NotSpam}" />
-                                </ToggleButton>
                                 <TextBox x:Name="MailSearch" PlaceholderText="{loc:Loc Search}" Padding="4,0" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Search}" ToolTip.Tip="{loc:Loc SearchOperatorsTip}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource MailText}" Text="{Binding SearchText}">
                                     <TextBox.KeyBindings>
                                         <input:KeyBinding Command="{Binding SearchCommand}" Gesture="Enter" />
@@ -459,16 +453,19 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </DockPanel>
-                                <Border Margin="0,14,0,0" Padding="9,7" Background="{DynamicResource MailSurface}" CornerRadius="7" IsVisible="{Binding HasRemoteImages}">
-                                    <StackPanel>
-                                        <TextBlock Margin="6,0,6,2" FontSize="12" Foreground="{DynamicResource MailMuted}" Text="{Binding RemoteImageStatus}" TextWrapping="Wrap" />
-                                        <WrapPanel>
-                                            <Button Command="{Binding ShowRemoteImagesCommand}" Content="{loc:Loc ShowRemoteImages}" IsEnabled="{Binding IsLoadingRemoteImages, Converter={StaticResource InverseBool}}" />
-                                            <Button Command="{Binding AlwaysShowRemoteImagesCommand}" Content="{loc:Loc AlwaysShowRemoteImages}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" IsVisible="{Binding CanAlwaysShowRemoteImages}" />
-                                            <Button Command="{Binding BlockRemoteImageSenderCommand}" Content="{loc:Loc BlockRemoteImageSender}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" IsVisible="{Binding RemoteImageSenderTrusted}" />
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0" Spacing="6" IsVisible="{Binding ShowRemoteImagesPrompt}">
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" VerticalAlignment="Center" Text="{Binding RemoteImageStatus}" />
+                                    <Button Classes="quiet" FontSize="11" Padding="6,2" MinHeight="24" Content="{loc:Loc ShowRemoteImages}" Click="OnShowRemoteImages" />
+                                    <Button Classes="quiet" Padding="4,2" MinHeight="24" ToolTip.Tip="{loc:Loc ShowRemoteImages}">
+                                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronDown}" Width="9" Height="9" VerticalAlignment="Center" />
+                                        <Button.Flyout>
+                                            <MenuFlyout>
+                                                <MenuItem Header="{loc:Loc AlwaysShowRemoteImages}" Click="OnAlwaysShowRemoteImages" />
+                                                <MenuItem Header="{loc:Loc BlockRemoteImageSender}" Click="OnBlockRemoteImageSender" />
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border Grid.Row="1" Padding="22,10,16,10" BorderBrush="{DynamicResource MailBorder}" BorderThickness="0,0,0,1" IsVisible="{Binding HasAttachments}">
@@ -559,20 +556,7 @@
                     <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
                                Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc OutboxTotal}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailAccent}" Text="{Binding OutboxStatistics.Total}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="/" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc OutboxScheduled}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailAccent}" Text="{Binding OutboxStatistics.Scheduled}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="/" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc OutboxPendingRetry}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailAccent}" Text="{Binding OutboxStatistics.PendingRetry}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="/" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{loc:Loc OutboxFailed}" />
-                    <TextBlock FontSize="11" Foreground="{DynamicResource MailError}" Text="{Binding OutboxStatistics.Failed}" />
-                </StackPanel>
-                <ProgressBar Grid.Column="2" Width="112" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"
+                <ProgressBar Grid.Column="1" Width="112" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"
                              Foreground="{DynamicResource MailAccent}" AutomationProperties.Name="{loc:Loc Refresh}"
                              IsIndeterminate="True" IsVisible="{Binding IsSyncing}" />
             </Grid>

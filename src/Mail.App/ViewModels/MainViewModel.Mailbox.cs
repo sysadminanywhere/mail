@@ -220,9 +220,15 @@ public sealed partial class MainViewModel
             var header = SidebarItem.CreateAccount(account, unreadByAccount[account.Id]);
             header.IsExpanded = isExpanded;
             built.Add(header);
+            var duplicateRoles = folders
+                .Where(folder => folder.Role != FolderRole.Other)
+                .GroupBy(folder => folder.Role)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToHashSet();
             foreach (var folder in folders)
             {
-                var item = SidebarItem.CreateFolder(account, folder);
+                var item = SidebarItem.CreateFolder(account, folder, duplicateRoles.Contains(folder.Role));
                 item.IsVisible = isExpanded;
                 built.Add(item);
             }
