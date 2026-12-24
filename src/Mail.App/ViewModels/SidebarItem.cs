@@ -22,6 +22,9 @@ public sealed partial class SidebarItem : ObservableObject
     [ObservableProperty]
     private bool isVisible = true;
 
+    [ObservableProperty]
+    private bool isDragOver;
+
     public SidebarItemKind Kind { get; init; }
 
     public bool IsAccountHeader => Kind == SidebarItemKind.Account;

@@ -25,6 +25,7 @@ public partial class MainWindow
         MessageList.AddHandler(PointerReleasedEvent, (_, _) => _press = null, RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(FolderList, true);
         DragDrop.AddDragOverHandler(FolderList, OnFolderDragOver);
+        DragDrop.AddDragLeaveHandler(FolderList, OnFolderDragLeave);
         DragDrop.AddDropHandler(FolderList, OnFolderDrop);
     }
 
@@ -60,7 +61,12 @@ public partial class MainWindow
         }
         else if (vm.ReadingMessage is not null)
         {
-            if (control && e.Key == Key.R) vm.ReplyCommand.Execute(null);
+            if (e.Key == Key.E && e.KeyModifiers == KeyModifiers.None) vm.ArchiveMessageCommand.Execute(null);
+            else if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.None) vm.ToggleReadCommand.Execute(null);
+            else if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None) vm.ForwardCommand.Execute(null);
+            else if (e.Key == Key.J && e.KeyModifiers == KeyModifiers.None) vm.ReadNewerMessageCommand.Execute(null);
+            else if (e.Key == Key.K && e.KeyModifiers == KeyModifiers.None) vm.ReadOlderMessageCommand.Execute(null);
+            else if (control && e.Key == Key.R) vm.ReplyCommand.Execute(null);
             else if (e.KeyModifiers == (command | KeyModifiers.Shift) && e.Key == Key.R) vm.ReplyAllCommand.Execute(null);
             else if (control && e.Key == Key.M) vm.MoveMessageCommand.Execute(null);
             else if ((control && e.Key is Key.Add or Key.OemPlus) ||
@@ -69,6 +75,12 @@ public partial class MainWindow
             else if (control && e.Key == Key.D0) vm.ResetZoomCommand.Execute(null);
             else if (MessageList.IsKeyboardFocusWithin && e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
                 vm.DeleteMessageCommand.Execute(vm.ReadingMessage);
+            else return;
+        }
+        else if (vm.SelectedMessage is not null)
+        {
+            if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.None)
+                vm.ToggleReadCommand.Execute(vm.SelectedMessage);
             else return;
         }
         else return;
@@ -161,15 +173,42 @@ public partial class MainWindow
         return target;
     }
 
+    private void ClearDragOver(MainViewModel vm)
+    {
+        foreach (var item in vm.SidebarItems.OfType<SidebarItem>())
+            item.IsDragOver = false;
+    }
+
     private void OnFolderDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = DropTarget(e) is null ? DragDropEffects.None : DragDropEffects.Move;
+        if (DataContext is not MainViewModel vm) return;
+        ClearDragOver(vm);
+        var folder = DropTarget(e);
+        if (folder is null)
+        {
+            e.DragEffects = DragDropEffects.None;
+        }
+        else
+        {
+            vm.SidebarItems.OfType<SidebarItem>()
+                .FirstOrDefault(item => item.Folder?.Id == folder.Id)?.IsDragOver = true;
+            e.DragEffects = DragDropEffects.Move;
+        }
+        e.Handled = true;
+    }
+
+    private void OnFolderDragLeave(object? sender, DragEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+            ClearDragOver(vm);
         e.Handled = true;
     }
 
     private async void OnFolderDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || _dragged is not { } item || DropTarget(e) is not { } folder)
+        if (DataContext is not MainViewModel vm) return;
+        ClearDragOver(vm);
+        if (_dragged is not { } item || DropTarget(e) is not { } folder)
             return;
         e.Handled = true;
         e.DragEffects = DragDropEffects.Move;

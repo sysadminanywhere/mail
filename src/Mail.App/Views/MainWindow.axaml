@@ -1,9 +1,11 @@
-<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App">
+<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.MainWindow" Title="{loc:Loc AppTitle}" Width="1280" Height="820" MinWidth="1000" MinHeight="620" UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:mail="using:Mail.App.Controls" xmlns:input="using:Avalonia.Input" xmlns:domain="using:Mail.Core.Domain" xmlns:app="using:Mail.App" xmlns:converters="using:Mail.App.Converters">
     <Window.Resources>
         <StreamGeometry x:Key="FlagGeometry">M 2,14 L 2,2 M 2,2 L 12,2 L 9,5 L 12,8 L 2,8 Z</StreamGeometry>
+        <converters:BoolToBrushConverter x:Key="DragOverBrush" />
         <DataTemplate x:Key="SidebarItemTemplate">
             <Grid>
-                <Grid IsVisible="{Binding !IsAccountHeader}" Height="36" Margin="{Binding Indent, Converter={StaticResource LeftMargin}}">
+                <Grid IsVisible="{Binding !IsAccountHeader}" Height="36" Margin="{Binding Indent, Converter={StaticResource LeftMargin}}"
+                      Background="{Binding IsDragOver, Converter={StaticResource DragOverBrush}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />

@@ -188,8 +188,97 @@ internal static class Program
         CheckForwardViewAndPrintAsync(store, account).GetAwaiter().GetResult();
         CheckMailScheduleAsync().GetAwaiter().GetResult();
         CheckDiagnosticsAsync(store, account).GetAwaiter().GetResult();
+        CheckKeyboardShortcutsAndDragAsync(store, account).GetAwaiter().GetResult();
         Console.WriteLine("Draft persistence, remote images, folder ownership and sent-copy warning passed.");
         Console.WriteLine("Refresh preserves open messages and unapplied search, reports partial errors and clears removed messages.");
+    }
+
+    private static async Task CheckKeyboardShortcutsAndDragAsync(SqliteMailStore store, MailAccount account)
+    {
+        var inbox = new MailFolder { AccountId = account.Id, FullName = "Keyboard INBOX", Role = FolderRole.Inbox };
+        inbox.Id = await store.SaveFolderAsync(inbox);
+        var archive = new MailFolder { AccountId = account.Id, FullName = "Keyboard Archive", Role = FolderRole.Archive };
+        archive.Id = await store.SaveFolderAsync(archive);
+
+        var date = DateTimeOffset.UtcNow.AddDays(-2);
+        var m1 = await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 501, Subject = "First", IsRead = true, Date = date.AddMinutes(-2),
+        });
+        var m2 = await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 502, Subject = "Second", IsRead = false, Date = date.AddMinutes(-1),
+        });
+        var m3 = await store.UpsertMessageAsync(new MessageSummary
+        {
+            AccountId = account.Id, FolderId = inbox.Id, Uid = 503, Subject = "Third", IsRead = true, Date = date,
+        });
+        await store.SaveBodyAsync(new MessageBody { MessageId = m1, Text = "First body", ContentVersion = MessageBody.CurrentContentVersion });
+        await store.SaveBodyAsync(new MessageBody { MessageId = m2, Text = "Second body", ContentVersion = MessageBody.CurrentContentVersion });
+        await store.SaveBodyAsync(new MessageBody { MessageId = m3, Text = "Third body", ContentVersion = MessageBody.CurrentContentVersion });
+
+        var sync = DispatchProxy.Create<IMailService, PartialSync>();
+        var compose = new RecordingComposeService();
+        using var vm = new MainViewModel(store, sync, new Credentials(), null!, compose,
+            NullLogger<MainViewModel>.Instance);
+        var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var load = typeof(MainViewModel).GetMethod("LoadMessagesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await ((Task)reload.Invoke(vm, [true, null, null])!);
+        await ((Task)load.Invoke(vm, [false, null])!);
+
+        var first = vm.Messages.First(row => row.Message.Id == m1);
+        var second = vm.Messages.First(row => row.Message.Id == m2);
+
+        // Toggling read on a message row updates both cache and UI state.
+        await vm.ToggleReadCommand.ExecuteAsync(first);
+        Check(!(await store.GetMessageAsync(m1))!.IsRead);
+        await vm.ToggleReadCommand.ExecuteAsync(first);
+        Check((await store.GetMessageAsync(m1))!.IsRead);
+
+        // Open the second message for reading; opening marks it as read.
+        vm.ReadingMessage = second;
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            while (!vm.HasSelectedMessage || vm.IsLoadingMessage)
+                await Task.Delay(20, timeout.Token);
+            while (!(await store.GetMessageAsync(m2))!.IsRead)
+                await Task.Delay(20, timeout.Token);
+        }
+        Check(vm.ReadingMessage?.Message.Id == m2);
+
+        // V toggles read on the reading message.
+        await vm.ToggleReadCommand.ExecuteAsync(null);
+        Check(!(await store.GetMessageAsync(m2))!.IsRead);
+        await vm.ToggleReadCommand.ExecuteAsync(null);
+        Check((await store.GetMessageAsync(m2))!.IsRead);
+
+        // E archives the reading message.
+        await vm.ArchiveMessageCommand.ExecuteAsync(null);
+        Check((await store.GetMessageAsync(m2)) is null);
+        Check(vm.ReadingMessage is null);
+
+        // Re-open the first message and forward it (F).
+        vm.ReadingMessage = vm.Messages.First(row => row.Message.Id == m1);
+        using (var timeout2 = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            while (!vm.HasSelectedMessage || vm.IsLoadingMessage)
+                await Task.Delay(20, timeout2.Token);
+        }
+        await vm.ForwardCommand.ExecuteAsync(null);
+        Check(compose.Calls.Count == 1 && compose.Calls[0].Subject == "Fwd: First");
+        Check(vm.ReadingMessage?.Message.Id == m1);
+
+        // SidebarItem drag-over state toggles.
+        var folderItem = new SidebarItem { Kind = SidebarItemKind.Folder, Title = "Inbox", Folder = inbox, Account = account };
+        Check(!folderItem.IsDragOver);
+        folderItem.IsDragOver = true;
+        Check(folderItem.IsDragOver);
+        folderItem.IsDragOver = false;
+        Check(!folderItem.IsDragOver);
+
+        await store.DeleteMessageAsync(m1);
+        await store.DeleteMessageAsync(m3);
+        Console.WriteLine("Keyboard shortcuts (read toggle, archive, forward) and drag-over state passed.");
     }
 
     private static async Task CheckFolderSyncCheckpointAsync(SqliteMailStore store, MailAccount account)
