@@ -116,7 +116,12 @@
             <Setter Property="Opacity" Value="0.4" />
         </Style>
         <Style Selector="WrapPanel.readingActions > Button">
-            <Setter Property="MinWidth" Value="30" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="7,5" />
+            <Setter Property="Foreground" Value="{DynamicResource MailText}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,0,4,4" />
         </Style>
         <Style Selector="WrapPanel.readingActions > Button /template/ ContentPresenter">
@@ -374,15 +379,15 @@
                                     </Button>
                                 </Grid>
                                 <WrapPanel Classes="readingActions" Margin="0,0,0,15">
-                                    <Button AutomationProperties.Name="{loc:Loc Reply}" Command="{Binding ReplyCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Reply}" Content="{loc:Loc Reply}" />
-                                    <Button AutomationProperties.Name="{loc:Loc ReplyAll}" Command="{Binding ReplyAllCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ReplyAll}">
+                                    <Button AutomationProperties.Name="{loc:Loc Reply}" Command="{Binding ReplyCommand}" ToolTip.Tip="{loc:Loc Reply}" Content="{loc:Loc Reply}" />
+                                    <Button AutomationProperties.Name="{loc:Loc ReplyAll}" Command="{Binding ReplyAllCommand}" ToolTip.Tip="{loc:Loc ReplyAll}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ReplyAll}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc Forward}" Command="{Binding ForwardCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Forward}" Content="{loc:Loc Forward}" />
-                                    <Button AutomationProperties.Name="{loc:Loc ForwardAsAttachment}" Command="{Binding ForwardAsAttachmentCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ForwardAsAttachment}">
+                                    <Button AutomationProperties.Name="{loc:Loc Forward}" Command="{Binding ForwardCommand}" ToolTip.Tip="{loc:Loc Forward}" Content="{loc:Loc Forward}" />
+                                    <Button AutomationProperties.Name="{loc:Loc ForwardAsAttachment}" Command="{Binding ForwardAsAttachmentCommand}" ToolTip.Tip="{loc:Loc ForwardAsAttachment}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc Flag}" Command="{Binding ToggleFlagCommand}" CommandParameter="{Binding ReadingMessage}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Flag}">
+                                    <Button AutomationProperties.Name="{loc:Loc Flag}" Command="{Binding ToggleFlagCommand}" CommandParameter="{Binding ReadingMessage}" ToolTip.Tip="{loc:Loc Flag}">
                                         <Path Classes="messageFlag" Classes.flagged="{Binding ReadingMessage.IsFlagged}" Data="{StaticResource FlagGeometry}" />
                                     </Button>
                                     <Button Command="{Binding ToggleReadCommand}" CommandParameter="{Binding ReadingMessage}" AutomationProperties.Name="{loc:Loc MarkUnread}">
@@ -391,8 +396,8 @@
                                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Mail}" IsVisible="{Binding !ReadingMessage.IsUnread}" ToolTip.Tip="{loc:Loc MarkUnread}" />
                                         </Panel>
                                     </Button>
-                                    <Border Width="1" Height="22" Margin="4" Background="{DynamicResource MailBorder}" />
-                                    <Button AutomationProperties.Name="{loc:Loc ArchiveMessage}" Command="{Binding ArchiveMessageCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ArchiveMessage}">
+                                    <Border Width="9" Height="32" Margin="0,0,4,4" Background="Transparent"><Border Width="1" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource MailBorder}" /></Border>
+                                    <Button AutomationProperties.Name="{loc:Loc ArchiveMessage}" Command="{Binding ArchiveMessageCommand}" ToolTip.Tip="{loc:Loc ArchiveMessage}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Archive}" />
                                     </Button>
                                     <Button Command="{Binding ToggleJunkCommand}" AutomationProperties.Name="{loc:Loc MarkJunk}">
@@ -401,19 +406,19 @@
                                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NotSpam}" IsVisible="{Binding ReadingMessage.IsJunk}" ToolTip.Tip="{loc:Loc NotJunk}" />
                                         </Panel>
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc MoveMessage}" Command="{Binding MoveMessageCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc MoveMessage}">
+                                    <Button AutomationProperties.Name="{loc:Loc MoveMessage}" Command="{Binding MoveMessageCommand}" ToolTip.Tip="{loc:Loc MoveMessage}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.FolderMove}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc ExportMessage}" Command="{Binding ExportMessageCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc ExportMessage}">
+                                    <Button AutomationProperties.Name="{loc:Loc ExportMessage}" Command="{Binding ExportMessageCommand}" ToolTip.Tip="{loc:Loc ExportMessage}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Download}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc MessageSource}" Command="{Binding ShowMessageSourceCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc MessageSource}">
+                                    <Button AutomationProperties.Name="{loc:Loc MessageSource}" Command="{Binding ShowMessageSourceCommand}" ToolTip.Tip="{loc:Loc MessageSource}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Source}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc PrintMessage}" Command="{Binding PrintMessageCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc PrintMessage}">
+                                    <Button AutomationProperties.Name="{loc:Loc PrintMessage}" Command="{Binding PrintMessageCommand}" ToolTip.Tip="{loc:Loc PrintMessage}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Print}" />
                                     </Button>
-                                    <Button AutomationProperties.Name="{loc:Loc Delete}" Command="{Binding DeleteMessageCommand}" CommandParameter="{Binding ReadingMessage}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" ToolTip.Tip="{loc:Loc Delete}">
+                                    <Button AutomationProperties.Name="{loc:Loc Delete}" Command="{Binding DeleteMessageCommand}" CommandParameter="{Binding ReadingMessage}" ToolTip.Tip="{loc:Loc Delete}">
                                         <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Trash}" />
                                     </Button>
                                     <Button IsVisible="{Binding HasConversation}" IsEnabled="{Binding SelectedMessage.ShowUnread, FallbackValue=False}"
