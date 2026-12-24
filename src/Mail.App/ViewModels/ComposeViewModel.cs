@@ -67,6 +67,9 @@ public sealed partial class ComposeViewModel : ObservableObject
     private DateTimeOffset? scheduledAt;
 
     [ObservableProperty]
+    private bool isAutoSaving;
+
+    [ObservableProperty]
     private bool isSavedDraft;
 
     [ObservableProperty]
@@ -212,6 +215,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         }
 
         IsBusy = true;
+        IsAutoSaving = true;
         try
         {
             using var undo = new CancellationTokenSource();
@@ -398,6 +402,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            IsAutoSaving = false;
         }
     }
 
