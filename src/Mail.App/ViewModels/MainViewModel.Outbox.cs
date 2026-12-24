@@ -55,6 +55,21 @@ public sealed partial class MainViewModel
         await RetryOutboxAsync();
     }
 
+    private int _outboxTotalCount;
+    private int _outboxScheduledCount;
+    private int _outboxPendingRetryCount;
+    private int _outboxFailedCount;
+
+    public (int Total, int Scheduled, int PendingRetry, int Failed) OutboxStatistics
+    {
+        get => (_outboxTotalCount, _outboxScheduledCount, _outboxPendingRetryCount, _outboxFailedCount);
+        set
+        {
+            (_outboxTotalCount, _outboxScheduledCount, _outboxPendingRetryCount, _outboxFailedCount) = value;
+            OnPropertyChanged();
+        }
+    }
+
     public async Task<int> RetryOutboxAsync()
     {
         if (_disposed || _mailSender is null)
@@ -72,8 +87,15 @@ public sealed partial class MainViewModel
                 return 0;
             }
 
+            var outbox = await _store.GetOutboxAsync();
             var loc = LocalizationService.Instance;
-            foreach (var item in await _store.GetOutboxAsync())
+            OutboxStatistics = (
+                Total: outbox.Count,
+                Scheduled: outbox.Count(item => item.ScheduledAt.HasValue && item.ScheduledAt > DateTimeOffset.UtcNow),
+                PendingRetry: outbox.Count(item => !item.ScheduledAt.HasValue && item.LastError is not null),
+                Failed: outbox.Count(item => item.LastError is not null && item.LastAttemptAt < DateTimeOffset.UtcNow.AddHours(-1))
+            );
+            foreach (var item in outbox)
             {
                 // Skip items that are scheduled for future delivery
                 if (item.ScheduledAt.HasValue && item.ScheduledAt > DateTimeOffset.UtcNow)
