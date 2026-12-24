@@ -243,6 +243,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private MessageFilter activeMessageFilter;
 
     [ObservableProperty]
+    private bool isFlaggedFilterActive;
+
+    [ObservableProperty]
+    private bool isUnflaggedFilterActive;
+
+    [ObservableProperty]
     private MessageSortOrder messageSort;
 
     [ObservableProperty]
@@ -252,6 +258,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchText);
 
     partial void OnActiveMessageFilterChanged(MessageFilter value) => _ = LoadMessagesAsync();
+
+    partial void OnIsFlaggedFilterActiveChanged(bool value) => _ = LoadMessagesAsync();
+
+    partial void OnIsUnflaggedFilterActiveChanged(bool value) => _ = LoadMessagesAsync();
 
     partial void OnMessageSortChanged(MessageSortOrder value)
     {

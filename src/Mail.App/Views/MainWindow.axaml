@@ -319,6 +319,12 @@
                                 <Button Classes="quiet" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc ClearSearch}" Command="{Binding ClearSearchCommand}" Padding="7,5" MinHeight="32" Foreground="{DynamicResource MailText}" IsVisible="{Binding HasSearchText}" ToolTip.Tip="{loc:Loc ClearSearch}">
                                     <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Close}" Width="12" Height="12" />
                                 </Button>
+                                <ToggleButton Classes="quiet" IsChecked="{Binding IsFlaggedFilterActive, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" ToolTip.Tip="{loc:Loc IsFlagged}">
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Spam}" />
+                                </ToggleButton>
+                                <ToggleButton Classes="quiet" IsChecked="{Binding IsUnflaggedFilterActive, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}" DockPanel.Dock="Right" Width="32" Height="32" Margin="2,0" VerticalAlignment="Center" ToolTip.Tip="{loc:Loc IsUnflagged}">
+                                    <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.NotSpam}" />
+                                </ToggleButton>
                                 <TextBox x:Name="MailSearch" PlaceholderText="{loc:Loc Search}" Padding="4,0" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Loc Search}" ToolTip.Tip="{loc:Loc SearchOperatorsTip}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource MailText}" Text="{Binding SearchText}">
                                     <TextBox.KeyBindings>
                                         <input:KeyBinding Command="{Binding SearchCommand}" Gesture="Enter" />
