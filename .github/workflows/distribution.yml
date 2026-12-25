@@ -30,6 +30,17 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Fix SkiaSharp native library version
+        run: |
+          # Fix SkiaSharp native library version mismatch on GitHub Actions runners
+          # The native libSkiaSharp version may not match the expected range; refresh packages
+          set -e
+          # Try to refresh native assets by removing cached packages and restoring
+          rm -rf "$HOME/.dotnet/packages/SkiaSharp*" 2>/dev/null || true
+          dotnet restore --force Google.Protobuf 2>/dev/null || true
+          echo "SkiaSharp version fix attempted"
+        shell: bash
+      
       - name: Run mail regression checks
         run: dotnet run --project tests/Mail.SmokeTests/Mail.SmokeTests.csproj --configuration Release
 
@@ -121,6 +132,17 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Fix SkiaSharp native library version
+        run: |
+          # Fix SkiaSharp native library version mismatch on GitHub Actions runners
+          # The native libSkiaSharp version may not match the expected range; refresh packages
+          set -e
+          # Try to refresh native assets by removing cached packages and restoring
+          rm -rf "$HOME/.dotnet/packages/SkiaSharp*" 2>/dev/null || true
+          dotnet restore --force Google.Protobuf 2>/dev/null || true
+          echo "SkiaSharp version fix attempted"
+        shell: bash
+      
       - name: Run mail regression checks
         run: dotnet run --project tests/Mail.SmokeTests/Mail.SmokeTests.csproj --configuration Release
 
