@@ -1,0 +1,15 @@
+<!-- Dark theme resources (copied from App.xaml Dark dictionary) -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="MailFlagged" Color="#FF6B6B" />
+    <SolidColorBrush x:Key="MailPanel" Color="#1D2735" />
+    <SolidColorBrush x:Key="MailRail" Color="#202C3C" />
+    <SolidColorBrush x:Key="MailAccentButton" Color="#2869C2" />
+    <SolidColorBrush x:Key="MailSelection" Color="#294867" />
+    <SolidColorBrush x:Key="MailAccentHover" Color="#327ADA" />
+    <SolidColorBrush x:Key="MailText" Color="#F3F7FC" />
+    <SolidColorBrush x:Key="MailMuted" Color="#BDCBD9" />
+    <SolidColorBrush x:Key="MailBorder" Color="#36475C" />
+    <SolidColorBrush x:Key="MailSurface" Color="#253447" />
+    <SolidColorBrush x:Key="MailAccent" Color="#82C8FD" />
+</ResourceDictionary>

@@ -1,0 +1,15 @@
+<!-- Retro theme resources with pastel colors -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="MailFlagged" Color="#FFB74D" />
+    <SolidColorBrush x:Key="MailPanel" Color="#FFECD2" />
+    <SolidColorBrush x:Key="MailRail" Color="#FFAB40" />
+    <SolidColorBrush x:Key="MailAccentButton" Color="#88C0D0" />
+    <SolidColorBrush x:Key="MailSelection" Color="#A8D5E2" />
+    <SolidColorBrush x:Key="MailAccentHover" Color="#5DA2CC" />
+    <SolidColorBrush x:Key="MailText" Color="#2C3E50" />
+    <SolidColorBrush x:Key="MailMuted" Color="#95A5A6" />
+    <SolidColorBrush x:Key="MailBorder" Color="#BDC3C7" />
+    <SolidColorBrush x:Key="MailSurface" Color="#ECF0F1" />
+    <SolidColorBrush x:Key="MailAccent" Color="#2980B9" />
+</ResourceDictionary>

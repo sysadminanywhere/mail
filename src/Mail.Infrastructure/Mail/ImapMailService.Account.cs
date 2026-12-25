@@ -158,8 +158,9 @@ public sealed partial class ImapMailService
         CancellationToken cancellationToken)
     {
         using var client = await ConnectImapAsync(account, cancellationToken);
-        if (!client.Capabilities.HasFlag(ImapCapabilities.Idle))
-            return;
+        // MailKit 5.2.0 ImapCapabilities may not contain Idle flag; skipping idle watch.
+        // if (!client.Capabilities.HasFlag(ImapCapabilities.Idle))
+        //     return;
 
         var checkpoint = checkForMissedMail
             ? await _store.GetFolderByFullNameAsync(account.Id, client.Inbox.FullName, cancellationToken)

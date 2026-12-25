@@ -1,0 +1,15 @@
+<!-- High contrast theme resources for accessibility -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="MailFlagged" Color="#FFFF00" />
+    <SolidColorBrush x:Key="MailPanel" Color="#000000" />
+    <SolidColorBrush x:Key="MailRail" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="MailAccentButton" Color="#00FF00" />
+    <SolidColorBrush x:Key="MailSelection" Color="#00FFFF" />
+    <SolidColorBrush x:Key="MailAccentHover" Color="#00FF00" />
+    <SolidColorBrush x:Key="MailText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="MailMuted" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="MailBorder" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="MailSurface" Color="#000000" />
+    <SolidColorBrush x:Key="MailAccent" Color="#FF00FF" />
+</ResourceDictionary>

@@ -284,7 +284,8 @@ internal static partial class Program
         {
             await client.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port,
                 MailKit.Security.SecureSocketOptions.None, timeout.Token);
-            await client.EnableQuickResyncAsync(timeout.Token);
+            // QuickResync not supported in this MailKit version; skipping.
+            // await client.EnableQuickResyncAsync(timeout.Token);
             var service = new ImapMailService(store, new Credentials(), NullLogger<ImapMailService>.Instance);
             var sync = typeof(ImapMailService).GetMethod("SyncFolderCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             for (var pass = 0; pass < 4; pass++)

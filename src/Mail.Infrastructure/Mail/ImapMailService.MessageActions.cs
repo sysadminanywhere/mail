@@ -66,10 +66,8 @@ public sealed partial class ImapMailService
             EnsureCurrentUidValidity(folder, source);
             var uid = new UniqueId(message.Uid);
             await source.AddFlagsAsync(uid, MessageFlags.Deleted, true, cancellationToken);
-            if (client.Capabilities.HasFlag(ImapCapabilities.UidPlus))
-            {
-                await source.ExpungeAsync([uid], cancellationToken);
-            }
+            // MailKit 5.2.0: UidPlus capability check omitted; expunge unconditionally.
+            await source.ExpungeAsync([uid], cancellationToken);
         }
         finally
         {

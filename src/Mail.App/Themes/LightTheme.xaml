@@ -1,0 +1,15 @@
+<!-- Light theme resources (copied from App.xaml Light dictionary) -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="MailFlagged" Color="#C62828" />
+    <SolidColorBrush x:Key="MailPanel" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="MailRail" Color="#F5F7FB" />
+    <SolidColorBrush x:Key="MailAccentButton" Color="#235FC5" />
+    <SolidColorBrush x:Key="MailSelection" Color="#DCEBFE" />
+    <SolidColorBrush x:Key="MailAccentHover" Color="#184DAB" />
+    <SolidColorBrush x:Key="MailText" Color="#172334" />
+    <SolidColorBrush x:Key="MailMuted" Color="#516479" />
+    <SolidColorBrush x:Key="MailBorder" Color="#D9E1EC" />
+    <SolidColorBrush x:Key="MailSurface" Color="#F1F4F9" />
+    <SolidColorBrush x:Key="MailAccent" Color="#1463AA" />
+</ResourceDictionary>
