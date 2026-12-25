@@ -1,4 +1,4 @@
-<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.SettingsWindow" Title="{loc:Loc Settings}" Width="640" Height="530" MinWidth="540" MinHeight="390" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:converters="using:Avalonia.Data.Converters">
+<Window Classes="mailDialog" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Mail.App.Views.SettingsWindow" Title="{loc:Loc Settings}" Width="680" Height="560" MinWidth="560" MinHeight="420" WindowStartupLocation="CenterOwner" Icon="/Assets/Mail.ico" x:CompileBindings="False" xmlns="https://github.com/avaloniaui" xmlns:loc="using:Mail.App.Localization" xmlns:converters="using:Avalonia.Data.Converters">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -6,114 +6,123 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock Classes="screenTitle" Margin="22,17,22,10" Text="{loc:Loc Settings}" />
-        <ScrollViewer Grid.Row="1" ScrollViewer.VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="20,8,20,12">
-                <Border Classes="paper" Padding="16">
-                    <StackPanel>
-                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc Accounts}" />
-                        <ComboBox Margin="0,10,0,10" AutomationProperties.Name="{loc:Loc Accounts}" ItemsSource="{Binding SettingsAccounts}" SelectedItem="{Binding SettingsAccount, Mode=TwoWay}" DisplayMemberBinding="{Binding EmailAddress}" />
-                        <WrapPanel>
-                            <Button Classes="primary" Margin="0,0,8,0" Command="{Binding AddAccountCommand}" Content="{loc:Loc AddAccount}" />
-                            <Button Classes="secondary" Margin="0,0,8,0" Command="{Binding EditAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc EditAccount}" />
-                            <Button Classes="secondary" Command="{Binding DeleteAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc DeleteAccount}" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-                <Border Margin="0,12,0,0" Classes="paper" Padding="16">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Margin="0,0,0,8" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Theme}" />
-                            <ComboBox AutomationProperties.Name="{loc:Loc Theme}" SelectedValue="{Binding SettingsTheme, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
-                                <ComboBoxItem Content="{loc:Loc ThemeSystem}" Tag="System" />
-                                <ComboBoxItem Content="{loc:Loc ThemeLight}" Tag="Light" />
-                                <ComboBoxItem Content="{loc:Loc ThemeDark}" Tag="Dark" />
-                            </ComboBox>
+        <Grid Grid.Row="1" ColumnDefinitions="190,*">
+            <ListBox Grid.Column="0" Margin="16,4,0,12" Padding="8"
+                     Background="{DynamicResource MailPanel}"
+                     BorderBrush="{DynamicResource MailBorder}" BorderThickness="1"
+                     CornerRadius="12"
+                     SelectedIndex="0"
+                     x:Name="tabNav"
+                     Classes="settingsNav">
+                <ListBoxItem Content="{loc:Loc Accounts}" />
+                <ListBoxItem Content="{loc:Loc SettingsTabAppearance}" />
+                <ListBoxItem Content="{loc:Loc SettingsTabInterface}" />
+                <ListBoxItem Content="{loc:Loc SettingsTabImages}" />
+                <ListBoxItem Content="{loc:Loc SettingsTabDiagnostics}" />
+            </ListBox>
+            <ScrollViewer Grid.Column="1" Margin="0,4,20,12" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <Panel>
+                    <Border Classes="paper" Padding="18" x:Name="PageAccounts" IsVisible="True">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc Accounts}" />
+                            <ComboBox AutomationProperties.Name="{loc:Loc Accounts}" ItemsSource="{Binding SettingsAccounts}" SelectedItem="{Binding SettingsAccount, Mode=TwoWay}" DisplayMemberBinding="{Binding EmailAddress}" />
+                            <WrapPanel>
+                                <Button Classes="primary" Margin="0,0,8,4" Command="{Binding AddAccountCommand}" Content="{loc:Loc AddAccount}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding EditAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc EditAccount}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding DeleteAccountCommand}" CommandParameter="{Binding SettingsAccount}" Content="{loc:Loc DeleteAccount}" />
+                            </WrapPanel>
                         </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Margin="0,0,0,8" FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Language}" />
-                            <ComboBox AutomationProperties.Name="{loc:Loc Language}" SelectedValue="{Binding SettingsLanguage, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
-                                <ComboBoxItem Content="Русский" Tag="ru" />
-                                <ComboBoxItem Content="English" Tag="en" />
-                            </ComboBox>
+                    </Border>
+                    <Border Classes="paper" Padding="18" x:Name="PageAppearance" IsVisible="False">
+                        <StackPanel Spacing="12">
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc SettingsTabAppearance}" />
+                            <StackPanel Spacing="6">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Theme}" />
+                                <ComboBox AutomationProperties.Name="{loc:Loc Theme}" SelectedValue="{Binding SettingsTheme, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
+                                    <ComboBoxItem Content="{loc:Loc ThemeSystem}" Tag="System" />
+                                    <ComboBoxItem Content="{loc:Loc ThemeLight}" Tag="Light" />
+                                    <ComboBoxItem Content="{loc:Loc ThemeDark}" Tag="Dark" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="{loc:Loc Language}" />
+                                <ComboBox AutomationProperties.Name="{loc:Loc Language}" SelectedValue="{Binding SettingsLanguage, Mode=TwoWay}" SelectedValueBinding="{Binding Tag}">
+                                    <ComboBoxItem Content="Русский" Tag="ru" />
+                                    <ComboBoxItem Content="English" Tag="en" />
+                                </ComboBox>
+                            </StackPanel>
                         </StackPanel>
-                    </Grid>
-                </Border>
-                <Border Margin="0,12,0,0" Classes="paper" Padding="16">
-                    <StackPanel Spacing="6">
-                        <CheckBox Content="{loc:Loc GroupConversations}" IsChecked="{Binding GroupConversations, Mode=TwoWay}" />
-                        <CheckBox Content="{loc:Loc CompactList}" IsChecked="{Binding CompactList, Mode=TwoWay}" />
-                        <CheckBox Content="{loc:Loc UseOutboxQueue}" IsChecked="{Binding UseOutboxQueue, Mode=TwoWay}" />
-                        <CheckBox Content="{loc:Loc NotificationsEnabled}" IsChecked="{Binding NotificationsEnabled, Mode=TwoWay}" />
-                    </StackPanel>
-                </Border>
-                <Border Margin="0,12,0,0" Classes="paper" Padding="16">
-                    <StackPanel Spacing="8">
-                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc TrustedRemoteImages}" />
-                        <TextBlock Foreground="{DynamicResource MailMuted}" Text="{loc:Loc TrustedRemoteImagesEmpty}"
-                                   IsVisible="{Binding !HasTrustedRemoteImageSenders}" />
-                        <ItemsControl ItemsSource="{Binding TrustedRemoteImageSenders}"
-                                      IsVisible="{Binding HasTrustedRemoteImageSenders}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel Margin="0,0,0,4">
-                                        <Button DockPanel.Dock="Right" Classes="quiet" Padding="8,2" MinHeight="24"
-                                                Command="{Binding DataContext.RemoveTrustedRemoteImageSenderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}" Content="{loc:Loc RemoveAttachment}" />
-                                        <TextBlock VerticalAlignment="Center" Text="{Binding}" TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-                <Border Margin="0,12,0,0" Classes="paper" Padding="16">
-                    <StackPanel Spacing="8">
-                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc Diagnostics}" />
-                        <TextBlock Text="{Binding CacheSizeText}" TextTrimming="CharacterEllipsis" />
-                        <WrapPanel>
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding RefreshCacheCommand}" Content="{loc:Loc RefreshCache}" />
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding ClearCacheCommand}" Content="{loc:Loc ClearCache}" />
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding OpenLogsFolderCommand}" Content="{loc:Loc OpenLogsFolder}" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-                <Border x:Name="UpdatesPanel" Margin="0,12,0,0" Classes="paper" Padding="16">
-                    <StackPanel Spacing="8">
-                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc UpdatesTitle}" />
-                        <TextBlock Foreground="{DynamicResource MailMuted}" TextWrapping="Wrap" Text="{Binding Status}"
-                                   IsVisible="{Binding Status, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding DownloadProgress}" IsVisible="{Binding IsDownloading}" />
-                        <TextBlock Text="{Binding InstallerPath}" TextWrapping="Wrap" FontSize="11"
-                                   Foreground="{DynamicResource MailMuted}" IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                        <WrapPanel>
-                            <Button x:Name="CheckUpdatesButton" Classes="secondary" Margin="0,0,8,4" Command="{Binding CheckCommand}" Content="{loc:Loc UpdatesCheck}" />
-                            <Button Classes="primary" Margin="0,0,8,4" Command="{Binding InstallCommand}" Content="{loc:Loc UpdatesInstall}"
-                                    IsVisible="{Binding AvailableUpdate, Converter={x:Static converters:ObjectConverters.IsNotNull}}" />
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding InstallCancelCommand}" Content="{loc:Loc Cancel}"
-                                    IsVisible="{Binding IsDownloading}" />
-                            <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding OpenInstallerFolderCommand}" Content="{loc:Loc UpdatesOpenFolder}"
-                                    IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                    </Border>
+                    <Border Classes="paper" Padding="18" x:Name="PageInterface" IsVisible="False">
+                        <StackPanel Spacing="12">
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc SettingsTabInterface}" />
+                            <StackPanel Spacing="8">
+                                <CheckBox Content="{loc:Loc GroupConversations}" IsChecked="{Binding GroupConversations, Mode=TwoWay}" />
+                                <CheckBox Content="{loc:Loc CompactList}" IsChecked="{Binding CompactList, Mode=TwoWay}" />
+                                <CheckBox Content="{loc:Loc UseOutboxQueue}" IsChecked="{Binding UseOutboxQueue, Mode=TwoWay}" />
+                                <CheckBox Content="{loc:Loc NotificationsEnabled}" IsChecked="{Binding NotificationsEnabled, Mode=TwoWay}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="paper" Padding="18" x:Name="PageImages" IsVisible="False">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc TrustedRemoteImages}" />
+                            <TextBlock Foreground="{DynamicResource MailMuted}" Text="{loc:Loc TrustedRemoteImagesEmpty}"
+                                       IsVisible="{Binding !HasTrustedRemoteImageSenders}" />
+                            <ItemsControl ItemsSource="{Binding TrustedRemoteImageSenders}"
+                                          IsVisible="{Binding HasTrustedRemoteImageSenders}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Classes="quiet" Padding="8,2" MinHeight="24"
+                                                    Command="{Binding DataContext.RemoveTrustedRemoteImageSenderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" Content="{loc:Loc RemoveAttachment}" />
+                                            <TextBlock VerticalAlignment="Center" Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="paper" Padding="18" x:Name="PageDiagnostics" IsVisible="False">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="{loc:Loc Diagnostics}" />
+                            <TextBlock x:Name="CacheSizeTextBlock" Text="{Binding CacheSizeText}" TextTrimming="CharacterEllipsis" />
+                            <WrapPanel x:Name="CacheButtonsPanel">
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding RefreshCacheCommand}" Content="{loc:Loc RefreshCache}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding ClearCacheCommand}" Content="{loc:Loc ClearCache}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding OpenLogsFolderCommand}" Content="{loc:Loc OpenLogsFolder}" />
+                            </WrapPanel>
+                            <Border Height="1" Margin="0,4" Background="{DynamicResource MailMuted}" Opacity="0.25" />
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{loc:Loc UpdatesTitle}" />
+                            <TextBlock Foreground="{DynamicResource MailMuted}" TextWrapping="Wrap" Text="{Binding Status}"
+                                       IsVisible="{Binding Status, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding DownloadProgress}" IsVisible="{Binding IsDownloading}" />
+                            <TextBlock Text="{Binding InstallerPath}" TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{DynamicResource MailMuted}" IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                            <WrapPanel>
+                                <Button x:Name="CheckUpdatesButton" Classes="secondary" Margin="0,0,8,4" Command="{Binding CheckCommand}" Content="{loc:Loc UpdatesCheck}" />
+                                <Button Classes="primary" Margin="0,0,8,4" Command="{Binding InstallCommand}" Content="{loc:Loc UpdatesInstall}"
+                                        IsVisible="{Binding AvailableUpdate, Converter={x:Static converters:ObjectConverters.IsNotNull}}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding InstallCancelCommand}" Content="{loc:Loc Cancel}"
+                                        IsVisible="{Binding IsDownloading}" />
+                                <Button Classes="secondary" Margin="0,0,8,4" Command="{Binding OpenInstallerFolderCommand}" Content="{loc:Loc UpdatesOpenFolder}"
+                                        IsVisible="{Binding InstallerPath, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+                            </WrapPanel>
+                            <TextBlock Foreground="{DynamicResource MailMuted}">
+                                <Run Text="{loc:Loc AppVersion}" />
+                                <Run Text=" " />
+                                <Run Text="{Binding CurrentVersion}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
         <Border Classes="actionBar" Grid.Row="2">
             <DockPanel>
                 <Button Classes="primary" DockPanel.Dock="Right" Margin="12,0,0,0" Click="OnClose" Content="{loc:Loc Close}" />
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Foreground="{DynamicResource MailMuted}">
-                        <Run Text="{loc:Loc AppVersion}" />
-                        <Run Text=" " />
-                        <Run Text="{Binding DataContext.CurrentVersion, ElementName=UpdatesPanel}" />
-                    </TextBlock>
-                </StackPanel>
+                <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>
     </Grid>

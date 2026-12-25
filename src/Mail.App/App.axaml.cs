@@ -75,6 +75,7 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         ThemeService.Apply(AppSettings.Current.Theme);
+
         Desktop.MainWindow = _host.Services.GetRequiredService<MainWindow>();
         Desktop.Exit += (_, _) => _host.Dispose();
         base.OnFrameworkInitializationCompleted();

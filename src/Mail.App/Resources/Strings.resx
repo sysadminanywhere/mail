@@ -365,4 +365,8 @@ Subject: {2}</value></data>
   <data name="ShortcutsZoomReset" xml:space="preserve"><value>Reset zoom</value></data>
   <data name="ShortcutsCancelSelection" xml:space="preserve"><value>Cancel selection</value></data>
   <data name="SearchOperatorsTip" xml:space="preserve"><value>Search operators: from:, to:, subject:, has:attachment, is:unread, is:flagged, after:YYYY-MM-DD, before:YYYY-MM-DD, newer:7d, older:30d, larger:2M, smaller:500K.</value></data>
+  <data name="SettingsTabAppearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="SettingsTabInterface" xml:space="preserve"><value>Interface</value></data>
+  <data name="SettingsTabImages" xml:space="preserve"><value>Images</value></data>
+  <data name="SettingsTabDiagnostics" xml:space="preserve"><value>Advanced</value></data>
 </root>

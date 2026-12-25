@@ -32,6 +32,32 @@
                     <SolidColorBrush x:Key="MailAccent" Color="#82C8FD" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Retro">
+                <SolidColorBrush x:Key="MailFlagged" Color="#FFB74D" />
+                <SolidColorBrush x:Key="MailPanel" Color="#FFECD2" />
+                <SolidColorBrush x:Key="MailRail" Color="#FFAB40" />
+                <SolidColorBrush x:Key="MailAccentButton" Color="#88C0D0" />
+                <SolidColorBrush x:Key="MailSelection" Color="#A8D5E2" />
+                <SolidColorBrush x:Key="MailAccentHover" Color="#5DA2CC" />
+                <SolidColorBrush x:Key="MailText" Color="#2C3E50" />
+                <SolidColorBrush x:Key="MailMuted" Color="#95A5A6" />
+                <SolidColorBrush x:Key="MailBorder" Color="#BDC3C7" />
+                <SolidColorBrush x:Key="MailSurface" Color="#ECF0F1" />
+                <SolidColorBrush x:Key="MailAccent" Color="#2980B9" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="HighContrast">
+                <SolidColorBrush x:Key="MailFlagged" Color="#FFFF00" />
+                <SolidColorBrush x:Key="MailPanel" Color="#000000" />
+                <SolidColorBrush x:Key="MailRail" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="MailAccentButton" Color="#00FF00" />
+                <SolidColorBrush x:Key="MailSelection" Color="#00FFFF" />
+                <SolidColorBrush x:Key="MailAccentHover" Color="#00FF00" />
+                <SolidColorBrush x:Key="MailText" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="MailMuted" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="MailBorder" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="MailSurface" Color="#000000" />
+                <SolidColorBrush x:Key="MailAccent" Color="#FF00FF" />
+            </ResourceDictionary>
             <converters:FolderIconConverter x:Key="FolderIcon" />
             <converters:StringToBrushConverter x:Key="StringToBrush" />
             <converters:LeftMarginConverter x:Key="LeftMargin" />
@@ -101,6 +127,24 @@
         </Style>
         <Style Selector="ListBox.mailChoices ListBoxItem:selected /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="ListBox.settingsNav ListBoxItem">
+            <Setter Property="Padding" Value="12,9" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="ListBox.settingsNav ListBoxItem /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="ListBox.settingsNav ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="ListBox.settingsNav ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="ListBox.settingsNav ListBoxItem:selected TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Window.mailDialog TextBox, Window.mailDialog ComboBox">
             <Setter Property="MinHeight" Value="34" />

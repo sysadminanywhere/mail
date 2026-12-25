@@ -8,19 +8,52 @@ namespace Mail.App.Views;
 
 public partial class SettingsWindow : Window
 {
-    public SettingsWindow() => InitializeComponent();
+    private readonly Border[] _pages;
+
+    public SettingsWindow()
+    {
+        InitializeComponent();
+        _pages = [PageAccounts, PageAppearance, PageInterface, PageImages, PageDiagnostics];
+        tabNav.SelectionChanged += OnNavSelectionChanged;
+        ShowPage(tabNav.SelectedIndex);
+    }
 
     public SettingsWindow(MainViewModel viewModel, bool showUpdates = false) : this()
     {
         DataContext = viewModel;
-        UpdatesPanel.DataContext = App.Services.GetRequiredService<UpdateViewModel>();
+        PageDiagnostics.DataContext = App.Services.GetRequiredService<UpdateViewModel>();
+        // Diagnostics page shows both the main view model (cache) and the update view model.
+        // Bind the cache controls explicitly; update controls bind to this page's DataContext.
+        CacheSizeTextBlock.DataContext = viewModel;
+        CacheButtonsPanel.DataContext = viewModel;
         if (showUpdates)
         {
             Opened += (_, _) => Dispatcher.UIThread.Post(() =>
             {
-                UpdatesPanel.BringIntoView();
+                tabNav.SelectedIndex = 4;
                 CheckUpdatesButton.Focus();
             }, DispatcherPriority.Background);
+        }
+    }
+
+    private void OnNavSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox list)
+        {
+            ShowPage(list.SelectedIndex);
+        }
+    }
+
+    private void ShowPage(int index)
+    {
+        if (_pages is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            _pages[i].IsVisible = i == index;
         }
     }
 

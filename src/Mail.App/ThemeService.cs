@@ -7,12 +7,17 @@ public static class ThemeService
 {
     public static bool IsDark => Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
 
-    public static void Apply(string theme) => Application.Current!.RequestedThemeVariant = theme switch
+    public static void Apply(string theme)
     {
-        "Dark" => ThemeVariant.Dark,
-        "Light" => ThemeVariant.Light,
-        _ => ThemeVariant.Default,
-    };
+        // Only Light and Dark are valid for RequestedThemeVariant; "System" maps to Default.
+        var variant = theme switch
+        {
+            "Dark" => ThemeVariant.Dark,
+            "Light" => ThemeVariant.Light,
+            _ => ThemeVariant.Default,
+        };
+        Application.Current!.RequestedThemeVariant = variant;
+    }
 
     public static string Toggle()
     {
