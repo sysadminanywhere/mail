@@ -134,6 +134,8 @@ public sealed partial class MainViewModel
                             if (draft is not null && draft.UpdatedAt <= item.QueuedAt)
                             {
                                 await _store.DeleteDraftAsync(draftId);
+                                if (draft.RemoteAccountId is Guid remote)
+                                    await _mailService.DeleteDraftAsync(remote, draftId);
                             }
                         }
                         catch (Exception ex)

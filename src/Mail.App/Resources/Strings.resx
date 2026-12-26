@@ -369,4 +369,5 @@ Subject: {2}</value></data>
   <data name="SettingsTabInterface" xml:space="preserve"><value>Interface</value></data>
   <data name="SettingsTabImages" xml:space="preserve"><value>Images</value></data>
   <data name="SettingsTabDiagnostics" xml:space="preserve"><value>Advanced</value></data>
+  <data name="DraftSyncFailed" xml:space="preserve"><value>Draft saved locally. Could not sync with the account. Try saving again.</value></data>
 </root>

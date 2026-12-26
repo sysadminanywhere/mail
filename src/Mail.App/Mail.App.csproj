@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <Version>0.5.10</Version>
+    <Version>0.5.11</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>

@@ -18,6 +18,7 @@ public sealed partial class ComposeViewModel : ObservableObject
     private readonly ILogger<ComposeViewModel>? _logger;
     private Guid? _draftId;
     private MailDraft? _original;
+    private readonly IMailService? _mailService;
     private readonly Dictionary<ComposeAttachmentItem, string> _copies = [];
     private Task _saving = Task.CompletedTask;
     private CancellationTokenSource? _undo;
@@ -34,11 +35,13 @@ public sealed partial class ComposeViewModel : ObservableObject
     private string _insertedSignature = string.Empty;
     private bool _manageSignature = true;
 
-    public ComposeViewModel(IMailStore store, IMailSender mailSender, ILogger<ComposeViewModel>? logger = null)
+    public ComposeViewModel(IMailStore store, IMailSender mailSender, ILogger<ComposeViewModel>? logger = null,
+        IMailService? mailService = null)
     {
         _store = store;
         _mailSender = mailSender;
         _logger = logger;
+        _mailService = mailService;
     }
 
     public event EventHandler<bool>? RequestClose;
@@ -383,6 +386,8 @@ public sealed partial class ComposeViewModel : ObservableObject
                 try
                 {
                     await _store.DeleteDraftAsync(draftId);
+                    if (_original?.RemoteAccountId is Guid remote && _mailService is not null)
+                        await _mailService.DeleteDraftAsync(remote, draftId);
                 }
                 catch (Exception ex)
                 {
@@ -439,7 +444,7 @@ public sealed partial class ComposeViewModel : ObservableObject
         var paths = new string[items.Length];
         var draft = new MailDraft(_draftId ?? Guid.NewGuid(), SelectedAccount!.Id, To, Cc, Bcc, Subject,
             bodyText ?? ReadBody?.Invoke() ?? Body, paths, DateTimeOffset.UtcNow, _replyThread,
-            richText ?? ReadRichText?.Invoke());
+            richText ?? ReadRichText?.Invoke(), _original?.RemoteAccountId);
         var root = Path.Combine(AppPaths.DataDirectory, "DraftAttachments");
         for (var i = 0; i < items.Length; i++)
         {
@@ -513,7 +518,23 @@ public sealed partial class ComposeViewModel : ObservableObject
         try
         {
             await _saving;
-            await PersistAsync();
+            var html = ReadHtml?.Invoke();
+            var draft = await PersistAsync();
+            if (_mailService is not null)
+            {
+                try
+                {
+                    await _mailService.SaveDraftAsync(draft, html);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Could not synchronize draft {DraftId}", draft.Id);
+                    ShowStatus(LocalizationService.Instance["DraftSyncFailed"], InfoBarSeverity.Error);
+                    return;
+                }
+                _original = draft with { RemoteAccountId = draft.AccountId };
+                await _store.SaveDraftAsync(_original);
+            }
             RequestClose?.Invoke(this, false);
         }
         catch (Exception ex)
@@ -544,6 +565,8 @@ public sealed partial class ComposeViewModel : ObservableObject
         try
         {
             await _saving;
+            if (_original?.RemoteAccountId is Guid remote && _mailService is not null)
+                await _mailService.DeleteDraftAsync(remote, draftId);
             await _store.DeleteDraftAsync(draftId);
             RequestClose?.Invoke(this, false);
         }

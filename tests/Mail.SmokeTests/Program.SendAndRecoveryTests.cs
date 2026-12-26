@@ -63,18 +63,34 @@ internal static partial class Program
 
     private static void CheckDraft(SqliteMailStore store, MailAccount account)
     {
-        var compose = new ComposeViewModel(store, null!);
+        var service = DispatchProxy.Create<IMailService, DraftProbe>();
+        var probe = (DraftProbe)service;
+        var compose = new ComposeViewModel(store, null!, mailService: service);
+        var closed = false;
+        compose.RequestClose += (_, _) => closed = true;
         const string quotedBody = "\n\n> Quoted message";
         compose.Load(account, "recipient@example.test", "Planning notes", quotedBody);
         const string formatting = "fixture-formatted-draft";
         compose.ReadRichText = () => formatting;
+        compose.ReadHtml = () => "<b>Planning</b>";
+        Check(compose.AutoSaveAsync(formatting).GetAwaiter().GetResult());
+        Check(probe.Saves.Count == 0);
+        probe.Offline = true;
+        compose.SaveDraftCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!closed && store.GetDraftsAsync().Result.Single().RemoteAccountId is null);
+        probe.Offline = false;
         compose.SaveDraftCommand.ExecuteAsync(null).GetAwaiter().GetResult();
 
         var draft = store.GetDraftsAsync().GetAwaiter().GetResult().Single();
+        Check(closed && draft.RemoteAccountId == account.Id && probe.Html == "<b>Planning</b>");
+        Check(probe.Saves.Single().AccountId == account.Id && probe.Saves.Single().Id == draft.Id);
         Check(draft.Subject == "Planning notes" && draft.Body == $"\n\n-- \n{account.Signature}{quotedBody}" &&
             draft.To == "recipient@example.test" && draft.RichText == formatting);
         compose.Load(account, "", "", "", draft: draft);
         Check(compose.Body == draft.Body && compose.DraftRichText == formatting);
+        compose.SaveDraftCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(probe.Saves.Count == 2 && probe.Saves[1].Id == draft.Id &&
+            probe.Saves[1].RemoteAccountId == account.Id);
         store.DeleteDraftAsync(draft.Id).GetAwaiter().GetResult();
         Check(store.GetDraftsAsync().GetAwaiter().GetResult().Count == 0);
     }

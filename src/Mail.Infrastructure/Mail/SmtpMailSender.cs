@@ -107,7 +107,7 @@ public sealed class SmtpMailSender : IMailSender
         return await TrySaveToSentAsync(account, credential, message, cancellationToken);
     }
 
-    private static void AddRecipients(InternetAddressList target, string? addresses)
+    internal static void AddRecipients(InternetAddressList target, string? addresses)
     {
         if (string.IsNullOrWhiteSpace(addresses))
         {

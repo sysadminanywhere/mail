@@ -11,4 +11,5 @@ public sealed record MailDraft(
     IReadOnlyList<string> AttachmentPaths,
     DateTimeOffset UpdatedAt,
     MailReplyThread? ReplyThread = null,
-    string? RichText = null);
+    string? RichText = null,
+    Guid? RemoteAccountId = null);

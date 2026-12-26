@@ -4,6 +4,9 @@ namespace Mail.Core.Abstractions;
 
 public interface IMailService
 {
+    Task SaveDraftAsync(MailDraft draft, string? html, CancellationToken cancellationToken = default);
+    Task DeleteDraftAsync(Guid accountId, Guid draftId, CancellationToken cancellationToken = default);
+
     Task<long> CreateFolderAsync(MailAccount account, string name, CancellationToken cancellationToken = default);
     Task RenameFolderAsync(MailAccount account, MailFolder folder, string name, CancellationToken cancellationToken = default);
     Task DeleteFolderAsync(MailAccount account, MailFolder folder, CancellationToken cancellationToken = default);

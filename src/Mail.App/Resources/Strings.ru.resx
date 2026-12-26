@@ -369,4 +369,5 @@
   <data name="SettingsTabInterface" xml:space="preserve"><value>Интерфейс</value></data>
   <data name="SettingsTabImages" xml:space="preserve"><value>Изображения</value></data>
   <data name="SettingsTabDiagnostics" xml:space="preserve"><value>Прочее</value></data>
+  <data name="DraftSyncFailed" xml:space="preserve"><value>Черновик сохранён локально. Не удалось синхронизировать его с аккаунтом. Попробуйте сохранить ещё раз.</value></data>
 </root>

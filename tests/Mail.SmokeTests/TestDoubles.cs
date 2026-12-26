@@ -269,3 +269,21 @@ public class ReaderProbe : DispatchProxy
         throw new NotSupportedException(method?.Name);
     }
 }
+
+public class DraftProbe : DispatchProxy
+{
+    public List<MailDraft> Saves { get; } = [];
+    public string? Html { get; private set; }
+    public bool Offline { get; set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name != nameof(IMailService.SaveDraftAsync) || args is not [MailDraft draft, var html, _])
+            throw new NotSupportedException();
+        if (Offline)
+            throw new IOException("Offline");
+        Saves.Add(draft);
+        Html = (string?)html;
+        return Task.CompletedTask;
+    }
+}
