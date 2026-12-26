@@ -230,8 +230,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool hasMessages;
 
-    [ObservableProperty]
+    private const int MaxStatusLength = 300;
     private string statusText = string.Empty;
+
+    public string StatusText
+    {
+        get => statusText;
+        set
+        {
+            var normalized = NormalizeStatusText(value);
+            if (!string.Equals(statusText, normalized, StringComparison.Ordinal))
+            {
+                SetProperty(ref statusText, normalized);
+            }
+        }
+    }
+
+    private static string NormalizeStatusText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var singleLine = Regex.Replace(value, @"\s+", " ").Trim();
+        return singleLine.Length <= MaxStatusLength
+            ? singleLine
+            : singleLine[..(MaxStatusLength - 1)] + "…";
+    }
 
     [ObservableProperty]
     private string folderTitle = string.Empty;

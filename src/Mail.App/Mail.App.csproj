@@ -11,10 +11,9 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="PDFtoImage" Version="6.1.0" />
-    <!-- Use Avalonia's Linux Skia runtime and keep PDFium independent of the wrapper version. -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" ExcludeAssets="all" PrivateAssets="all">
-      <IncludeAssets>none</IncludeAssets>
-    </PackageReference>
+    <!-- Match PDFtoImage's SkiaSharp 4.159.0 with Linux native assets and suppress Avalonia.Skia's 3.119.4 assets. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
     <PackageReference Include="bblanchon.PDFium.Linux" Version="162.0.8230" />
     <PackageReference Include="bblanchon.PDFium.macOS" Version="162.0.8230" />

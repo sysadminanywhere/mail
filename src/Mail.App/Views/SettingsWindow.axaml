@@ -120,10 +120,7 @@
             </ScrollViewer>
         </Grid>
         <Border Classes="actionBar" Grid.Row="2">
-            <DockPanel>
-                <Button Classes="primary" DockPanel.Dock="Right" Margin="12,0,0,0" Click="OnClose" Content="{loc:Loc Close}" />
-                <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
-            </DockPanel>
+            <Button Classes="primary" HorizontalAlignment="Right" Click="OnClose" Content="{loc:Loc Close}" />
         </Border>
     </Grid>
 </Window>

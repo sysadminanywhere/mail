@@ -39,8 +39,19 @@ public sealed partial class ImapMailService
 
     private async Task<bool> TryEnableQuickResyncAsync(ImapClient client, CancellationToken cancellationToken)
     {
-        // MailKit 5.2.0: QResync support check and EnableQuickResyncAsync omitted.
-        return false;
+        if (!client.Capabilities.Contains(ImapCapability.QuickResync))
+            return false;
+
+        try
+        {
+            await client.EnableAsync(ImapFeatures.QuickResync, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is ImapCommandException or NotSupportedException or InvalidOperationException)
+        {
+            _logger.LogDebug(ex, "IMAP server rejected enabling QRESYNC");
+            return false;
+        }
     }
 
     private async Task<int> SyncFolderCoreAsync(

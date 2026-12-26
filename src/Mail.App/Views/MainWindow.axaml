@@ -554,7 +554,8 @@
                             IsVisible="{Binding CanUndoMessageAction}"
                             ToolTip.Tip="{loc:Loc UndoTooltip}" AutomationProperties.Name="{loc:Loc Undo}" />
                     <TextBlock FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource MailMuted}"
-                               Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+                               Text="{Binding StatusText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding StatusText}" />
                 </DockPanel>
                 <ProgressBar Grid.Column="1" Width="112" Height="4" Margin="12,0,0,0" VerticalAlignment="Center"
                              Foreground="{DynamicResource MailAccent}" AutomationProperties.Name="{loc:Loc Refresh}"
