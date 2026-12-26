@@ -132,6 +132,7 @@ public sealed partial class MainViewModel
                 {
                     if (account.MicrosoftClientId is null && await _credentials.GetPasswordAsync(account.Id) is null)
                     {
+                        ClearAccountError(account.Id);
                         continue;
                     }
 
@@ -141,13 +142,20 @@ public sealed partial class MainViewModel
                     newUnreadCount += result.NewUnreadCount;
                     if (result.FailedFolders.Count > 0)
                     {
-                        errors.Add($"{account.EmailAddress}: {string.Join(", ", result.FailedFolders)}");
+                        var detail = string.Join(", ", result.FailedFolders);
+                        errors.Add($"{account.EmailAddress}: {detail}");
+                        SetAccountError(account.Id, $"{LocalizationService.Instance["SyncFailed"]}: {detail}");
+                    }
+                    else
+                    {
+                        ClearAccountError(account.Id);
                     }
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Failed to sync {Account}", account.EmailAddress);
                     errors.Add($"{account.EmailAddress}: {ex.Message}");
+                    SetAccountError(account.Id, $"{LocalizationService.Instance["SyncFailed"]}: {ex.Message}");
                 }
                 finally
                 {
@@ -204,27 +212,63 @@ public sealed partial class MainViewModel
 
         try
         {
-            StatusText = $"{LocalizationService.Instance["Syncing"]} {account.EmailAddress}";
+            var loc = LocalizationService.Instance;
+            StatusText = $"{loc["Syncing"]} {account.EmailAddress}";
             var progress = new Progress<SyncProgress>(UpdateSyncStatus);
             var result = await _mailService.SyncAccountAsync(account, progress);
             if (result.NewUnreadCount > 0)
             {
                 NewMailReceived?.Invoke(this, result.NewUnreadCount);
             }
-            var loc = LocalizationService.Instance;
-            StatusText = result.FailedFolders.Count == 0
-                ? $"{loc["SyncDone"]} {DateTime.Now:HH:mm}"
-                : $"{loc["SyncFailed"]}: {string.Join(", ", result.FailedFolders)}";
+            if (result.FailedFolders.Count == 0)
+            {
+                ClearAccountError(account.Id);
+                StatusText = $"{loc["SyncDone"]} {DateTime.Now:HH:mm}";
+            }
+            else
+            {
+                var detail = string.Join(", ", result.FailedFolders);
+                SetAccountError(account.Id, $"{loc["SyncFailed"]}: {detail}");
+                StatusText = $"{loc["SyncFailed"]}: {detail}";
+            }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to sync {Account}", account.EmailAddress);
+            SetAccountError(account.Id, $"{LocalizationService.Instance["SyncFailed"]}: {ex.Message}");
             StatusText = $"{LocalizationService.Instance["SyncFailed"]}: {ex.Message}";
         }
         finally
         {
             IsSyncing = false;
             ScheduleIndexUpdate();
+        }
+    }
+
+    private void SetAccountError(Guid accountId, string message)
+    {
+        _accountErrors[accountId] = NormalizeStatusText(message);
+        UpdateSidebarErrorMarkers();
+    }
+
+    private void ClearAccountError(Guid accountId)
+    {
+        if (_accountErrors.Remove(accountId))
+        {
+            UpdateSidebarErrorMarkers();
+        }
+    }
+
+    private void UpdateSidebarErrorMarkers()
+    {
+        foreach (var item in SidebarItems)
+        {
+            if (item.Kind != SidebarItemKind.Account || item.Account is null)
+                continue;
+
+            var hasError = _accountErrors.TryGetValue(item.Account.Id, out var error);
+            item.HasError = hasError;
+            item.ErrorText = hasError ? error! : string.Empty;
         }
     }
 

@@ -54,6 +54,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
     }
     private readonly Dictionary<Guid, MailAccount> _accounts = [];
+    private readonly Dictionary<Guid, string> _accountErrors = [];
     private readonly Dictionary<long, MailFolder> _folders = [];
     private readonly HashSet<long> _movingOrDeletingMessages = [];
     private readonly HashSet<long> _updatingReadState = [];
@@ -435,6 +436,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             await _store.DeleteAccountAsync(account.Id);
             StopMailChecking(account.Id);
+            _accountErrors.Remove(account.Id);
             if (AppSettings.Current.CollapsedAccountIds.Remove(account.Id))
             {
                 AppSettings.Save();

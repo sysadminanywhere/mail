@@ -55,6 +55,7 @@ public class AuthenticationProbe : DispatchProxy
 public class PartialSync : DispatchProxy
 {
     public Guid? FailingAccount { get; set; }
+    public IReadOnlyList<string> SyncFailures { get; set; } = ["Archive"];
     public List<uint[]> Batches { get; } = [];
     public List<(long Target, long[] Ids)> Moves { get; } = [];
     public List<(long Source, long Target, uint[] Uids)> MoveCalls { get; } = [];
@@ -96,7 +97,7 @@ public class PartialSync : DispatchProxy
             or nameof(IMailService.DeleteMessageAsync) or nameof(IMailService.SyncFolderAsync)
             ? Task.CompletedTask
             : method?.Name == nameof(IMailService.SyncAccountAsync)
-            ? Task.FromResult(new AccountSyncResult(0, ["Archive"]))
+            ? Task.FromResult(new AccountSyncResult(0, SyncFailures))
             : throw new NotSupportedException(method?.Name);
 }
 

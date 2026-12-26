@@ -219,6 +219,11 @@ public sealed partial class MainViewModel
             var isExpanded = !AppSettings.Current.CollapsedAccountIds.Contains(account.Id);
             var header = SidebarItem.CreateAccount(account, unreadByAccount[account.Id]);
             header.IsExpanded = isExpanded;
+            if (_accountErrors.TryGetValue(account.Id, out var accountError))
+            {
+                header.HasError = true;
+                header.ErrorText = accountError;
+            }
             built.Add(header);
             var duplicateRoles = folders
                 .Where(folder => folder.Role != FolderRole.Other)

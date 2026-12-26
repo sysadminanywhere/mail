@@ -24,17 +24,24 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Ellipse Width="8" Height="8" Margin="0,5,8,0" VerticalAlignment="Top" Fill="{Binding Color, Converter={StaticResource StringToBrush}}" />
                         <StackPanel Grid.Column="1">
                             <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MailText}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                             <TextBlock Margin="0,1,0,0" FontSize="11" Foreground="{DynamicResource MailMuted}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Border Grid.Column="2" Margin="6,0,0,0">
+                        <Border Grid.Column="2" Margin="6,0,0,0" Background="Transparent"
+                                IsVisible="{Binding HasError}" ToolTip.Tip="{Binding ErrorText}"
+                                AutomationProperties.Name="{Binding ErrorText}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Warning}" Width="14" Height="14"
+                                  Stroke="{DynamicResource MailFlagged}" StrokeThickness="1.7" />
+                        </Border>
+                        <Border Grid.Column="3" Margin="6,0,0,0">
                             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource MailAccent}" Text="{Binding BadgeText}" />
                         </Border>
-                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronDown}" IsVisible="{Binding IsExpanded}" Grid.Column="3" Margin="8,0,0,0" Width="8" Height="8" />
-                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronRight}" IsVisible="{Binding !IsExpanded}" Grid.Column="3" Margin="8,0,0,0" Width="8" Height="8" />
+                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronDown}" IsVisible="{Binding IsExpanded}" Grid.Column="4" Margin="8,0,0,0" Width="8" Height="8" />
+                        <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.ChevronRight}" IsVisible="{Binding !IsExpanded}" Grid.Column="4" Margin="8,0,0,0" Width="8" Height="8" />
                     </Grid>
                 </ToggleButton>
             </Grid>

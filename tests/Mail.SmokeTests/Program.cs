@@ -67,6 +67,7 @@ internal static partial class Program
         CheckConversations(store, account, folder).GetAwaiter().GetResult();
         CheckMicrosoftOAuthAsync(store, account).GetAwaiter().GetResult();
         var sync = DispatchProxy.Create<IMailService, PartialSync>();
+        var partialSync = (PartialSync)(object)sync;
         using var vm = new MainViewModel(store, sync, new Credentials(), null!, null!, NullLogger<MainViewModel>.Instance);
         var reload = typeof(MainViewModel).GetMethod("ReloadSidebarAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         ((Task)reload.Invoke(vm, [true, null, null])!).GetAwaiter().GetResult();
@@ -81,6 +82,13 @@ internal static partial class Program
         Check(ReferenceEquals(vm.SelectedMessage, selected) && vm.Messages.Single() == selected);
         Check(vm.MessageHtml == originalHtml && vm.HasSelectedMessage && selected.IsFlagged);
         Check(vm.StatusText.StartsWith(LocalizationService.Instance["SyncFailed"]) && vm.StatusText.Contains("Archive"));
+        var failedAccount = vm.SidebarItems.Single(item => item.Kind == SidebarItemKind.Account && item.Account?.Id == account.Id);
+        Check(failedAccount.HasError && failedAccount.ErrorText.Contains("Archive"));
+        partialSync.SyncFailures = [];
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var recoveredAccount = vm.SidebarItems.Single(item => item.Kind == SidebarItemKind.Account && item.Account?.Id == account.Id);
+        Check(!recoveredAccount.HasError && recoveredAccount.ErrorText.Length == 0);
+        partialSync.SyncFailures = ["Archive"];
         vm.SearchText = "";
         vm.SearchCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         vm.ActiveMessageFilter = MessageFilter.Flagged;
