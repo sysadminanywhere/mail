@@ -125,6 +125,18 @@
         <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource MailSelection}" />
         </Style>
+        <Style Selector="ToggleButton.secondary /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailRail}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="ToggleButton.secondary:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+        </Style>
+        <Style Selector="ToggleButton.secondary:checked /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource MailSelection}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MailAccent}" />
+        </Style>
         <Style Selector="ListBox.mailChoices ListBoxItem:selected /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource MailSelection}" />
         </Style>

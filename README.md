@@ -20,7 +20,7 @@ Mail is a desktop email client for Windows, macOS, and Linux. It brings multiple
 
 ## Install
 
-See [what changed in Mail 0.5.9](docs/releases/v0.5.9.md).
+See [what changed in Mail 0.5.10](docs/releases/v0.5.10.md).
 
 Download the installer for your platform from [GitHub Releases](https://github.com/sysadminanywhere/mail/releases). The installers include the .NET runtime.
 

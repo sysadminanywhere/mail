@@ -33,6 +33,13 @@
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="Padding" Value="6,3" />
         </Style>
+        <Style Selector="Button.iconButton, ToggleButton.iconButton">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
         <Style Selector="Button.editorAction.active /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource MailSelection}" />
         </Style>
@@ -187,36 +194,37 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-                <DockPanel LastChildFill="False">
-                    <Button Classes="secondary" DockPanel.Dock="Left" Command="{Binding AddAttachmentCommand}"
-                            IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc Attach}" ToolTip.Tip="{loc:Loc AttachOrDrop}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Classes="secondary iconButton" Command="{Binding AddAttachmentCommand}"
+                                IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc Attach}"
+                                ToolTip.Tip="{loc:Loc AttachOrDrop}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" />
-                            <TextBlock Text="{loc:Loc Attach}" />
-                        </StackPanel>
-                    </Button>
-                    <ToggleButton Classes="secondary" DockPanel.Dock="Left" Margin="6,0,0,0"
-                                  IsChecked="{Binding ScheduledAt.HasValue, Mode=TwoWay}"
-                                  IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc ScheduleSend}"
-                                  ToolTip.Tip="{loc:Loc ScheduleSend}">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
+                        </Button>
+                        <ToggleButton Classes="secondary iconButton" IsChecked="{Binding ScheduledAt.HasValue, Mode=TwoWay}"
+                                      IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc ScheduleSend}"
+                                      ToolTip.Tip="{loc:Loc ScheduleSend}">
                             <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Clock}" />
-                            <TextBlock Text="{loc:Loc ScheduleSend}" />
-                        </StackPanel>
-                    </ToggleButton>
-                    <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button Classes="secondary" Margin="0,0,6,0" Command="{Binding DeleteDraftCommand}"
-                                Content="{loc:Loc DeleteDraft}" IsVisible="{Binding IsSavedDraft}"
-                                IsEnabled="{Binding !IsBusy}" />
-                        <Button Classes="secondary" Margin="0,0,6,0" Command="{Binding SaveDraftCommand}"
-                                Content="{loc:Loc SaveDraft}" ToolTip.Tip="{loc:Loc SaveDraftShortcut}"
-                                IsEnabled="{Binding !IsBusy}" />
+                        </ToggleButton>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                        <Button Classes="secondary iconButton" Command="{Binding DeleteDraftCommand}"
+                                IsVisible="{Binding IsSavedDraft}" IsEnabled="{Binding !IsBusy}"
+                                AutomationProperties.Name="{loc:Loc DeleteDraft}" ToolTip.Tip="{loc:Loc DeleteDraft}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Trash}" />
+                        </Button>
+                        <Button Classes="secondary iconButton" Command="{Binding SaveDraftCommand}"
+                                IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc SaveDraft}"
+                                ToolTip.Tip="{loc:Loc SaveDraftShortcut}">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Draft}" />
+                        </Button>
                         <Button Classes="primary" Command="{Binding UndoSendCommand}" Content="{loc:Loc UndoSend}"
                                 IsVisible="{Binding CanUndoSend}" />
-                        <Button Classes="primary" IsVisible="{Binding !CanUndoSend}" Command="{Binding SendCommand}" Content="{loc:Loc Send}"
-                                ToolTip.Tip="{loc:Loc SendShortcut}" IsEnabled="{Binding !IsBusy}" />
-                    </WrapPanel>
-                </DockPanel>
+                        <Button Classes="primary" IsVisible="{Binding !CanUndoSend}" Command="{Binding SendCommand}"
+                                Content="{loc:Loc Send}" ToolTip.Tip="{loc:Loc SendShortcut}"
+                                IsEnabled="{Binding !IsBusy}" />
+                    </StackPanel>
+                </Grid>
             </StackPanel>
         </Border>
     </Grid>
