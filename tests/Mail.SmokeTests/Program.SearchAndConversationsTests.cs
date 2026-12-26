@@ -235,6 +235,12 @@ internal static partial class Program
             var history = await store.GetRecipientContactsAsync("bob.history");
             Check(history.Count == 1 && history[0].Name == "Bob History");
 
+            var recipientBox = new Mail.App.Controls.RecipientAutoCompleteBox();
+            var styleKey = typeof(Mail.App.Controls.RecipientAutoCompleteBox)
+                .GetProperty("StyleKeyOverride", BindingFlags.Instance | BindingFlags.NonPublic)?
+                .GetValue(recipientBox);
+            Check(styleKey == typeof(Avalonia.Controls.AutoCompleteBox));
+
             var compose = new ComposeViewModel(store, null!);
             compose.Load(account, "", "", "");
             for (var attempt = 0; attempt < 100 && compose.RecipientContacts.Count == 0; attempt++)

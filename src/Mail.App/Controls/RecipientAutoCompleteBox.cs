@@ -7,6 +7,8 @@ namespace Mail.App.Controls;
 
 public sealed class RecipientAutoCompleteBox : AutoCompleteBox
 {
+    protected override Type StyleKeyOverride => typeof(AutoCompleteBox);
+
     public RecipientAutoCompleteBox()
     {
         FilterMode = AutoCompleteFilterMode.Custom;

@@ -195,11 +195,12 @@
                             <TextBlock Text="{loc:Loc Attach}" />
                         </StackPanel>
                     </Button>
-                    <ToggleButton Classes="secondary" DockPanel.Dock="Left" IsChecked="{Binding ScheduledAt.HasValue, Mode=TwoWay}"
+                    <ToggleButton Classes="secondary" DockPanel.Dock="Left" Margin="6,0,0,0"
+                                  IsChecked="{Binding ScheduledAt.HasValue, Mode=TwoWay}"
                                   IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="{loc:Loc ScheduleSend}"
                                   ToolTip.Tip="{loc:Loc ScheduleSend}">
-                        <StackPanel Orientation="Horizontal" Spacing="3">
-                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Paperclip}" />
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Path Classes="mailIcon" Data="{x:Static mail:MailIcons.Clock}" />
                             <TextBlock Text="{loc:Loc ScheduleSend}" />
                         </StackPanel>
                     </ToggleButton>

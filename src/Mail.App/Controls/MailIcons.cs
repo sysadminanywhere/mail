@@ -37,4 +37,5 @@ public static class MailIcons
     public static Geometry Source { get; } = Geometry.Parse("M 5,3 H 19 V 21 H 5 Z M 8,8 L 10,10 L 8,12 M 12,12 H 16 M 8,16 H 16");
     public static Geometry Print { get; } = Geometry.Parse("M 6,9 V 3 H 18 V 9 M 6,18 H 4 V 9 H 20 V 18 H 18 M 7,14 H 17 V 21 H 7 Z");
     public static Geometry Warning { get; } = Geometry.Parse("M 12,3 L 22,20 H 2 Z M 12,9 V 14 M 12,17 V 17.5");
+    public static Geometry Clock { get; } = Geometry.Parse("M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 1 0 12,3 M 12,7 V 12 L 15.5,14");
 }
